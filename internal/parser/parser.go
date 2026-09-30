@@ -18,6 +18,7 @@ type KV struct {
 	Value    string
 	Pos      model.Pos
 	ValuePos model.Pos
+	Literal  bool // valor em bloco literal (`|`): o conteúdo começa na linha seguinte
 }
 
 // Permissions representa um bloco `permissions:`. Shorthand é preenchido
@@ -42,8 +43,10 @@ type Step struct {
 	Uses   *model.ActionRef
 	Run    string
 	RunPos model.Pos
-	With   []KV
-	Env    []KV
+	// RunLiteral indica `run: |`: o conteúdo começa na linha seguinte a RunPos.
+	RunLiteral bool
+	With       []KV
+	Env        []KV
 }
 
 // Job é um job do workflow. Uses é preenchido para workflows reutilizáveis.
@@ -54,7 +57,9 @@ type Job struct {
 	Permissions *Permissions // nil quando o job não define permissions
 	Env         []KV
 	Uses        *model.ActionRef
-	Steps       []*Step
+	// SecretsInherit indica `secrets: inherit` em uma chamada de workflow reutilizável.
+	SecretsInherit bool
+	Steps          []*Step
 }
 
 // Workflow é a estrutura navegável de um arquivo de workflow.
@@ -163,6 +168,7 @@ func parseJob(key, n *yaml.Node) *Job {
 		ref := model.ParseUses(scalar(u), pos(u))
 		j.Uses = &ref
 	}
+	j.SecretsInherit = scalar(get(n, "secrets")) == "inherit"
 	if steps := deref(get(n, "steps")); steps != nil && steps.Kind == yaml.SequenceNode {
 		for _, s := range steps.Content {
 			j.Steps = append(j.Steps, parseStep(s))
@@ -187,6 +193,7 @@ func parseStep(n *yaml.Node) *Step {
 	if r := get(n, "run"); r != nil {
 		s.Run = scalar(r)
 		s.RunPos = pos(r)
+		s.RunLiteral = deref(r).Style&yaml.LiteralStyle != 0
 	}
 	return s
 }

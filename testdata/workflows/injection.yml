@@ -1,0 +1,33 @@
+name: Injeção
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      nome:
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Título direto
+        run: echo "${{ github.event.issue.title }}"
+      - name: Bloco
+        run: |
+          set -e
+          echo "corpo: ${{ github.event['issue']['body'] }}"
+          echo "input: ${{ inputs.nome }}"
+      - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea
+        with:
+          script: |
+            const t = "${{ github.event.issue.title }}";
+      - name: Uso seguro via env
+        env:
+          TITLE: ${{ github.event.issue.title }}
+        run: echo "$TITLE"
+      - name: Contexto não perigoso
+        run: echo "${{ github.repository }} ${{ github.sha }}"

@@ -76,7 +76,10 @@ func pos(n *yaml.Node) model.Pos {
 func keyValues(n *yaml.Node) []KV {
 	var out []KV
 	for _, f := range fields(n) {
-		out = append(out, KV{Key: f.key.Value, Value: scalar(f.val), Pos: pos(f.key), ValuePos: pos(f.val)})
+		out = append(out, KV{
+			Key: f.key.Value, Value: scalar(f.val), Pos: pos(f.key), ValuePos: pos(f.val),
+			Literal: f.val != nil && f.val.Style&yaml.LiteralStyle != 0,
+		})
 	}
 	return out
 }

@@ -1,0 +1,9 @@
+on: push
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ github.event.head_commit.message }}"
+      - run: echo "${{ github.head_ref }} ${{ github.event.commits[0].author.name }}"

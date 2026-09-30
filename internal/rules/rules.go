@@ -17,6 +17,9 @@ type Rule interface {
 func Default() []Rule {
 	return []Rule{
 		Permissions{},
+		Secrets{},
+		ExternalInputs{},
+		CodeInjection{},
 		PinnedActions{},
 	}
 }

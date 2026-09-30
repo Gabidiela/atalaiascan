@@ -7,7 +7,7 @@ Ferramenta de linha de comando (CLI), escrita em Go, para detectar vulnerabilida
 
 Projeto do TCC II do Bacharelado em Sistemas de Informação do IFBA, Campus Vitória da Conquista.
 
-> **Status:** em desenvolvimento. Hoje a ferramenta analisa a configuração dos workflows com as regras R1 e R5. As demais regras e a análise do código das Actions estão no [plano de execução](docs/plano-de-execucao.md).
+> **Status:** em desenvolvimento. Hoje a ferramenta analisa a configuração dos workflows com as cinco regras (R1 a R5). A análise do código das Actions estão no [plano de execução](docs/plano-de-execucao.md).
 
 ## Requisitos
 
@@ -90,9 +90,12 @@ Isso permite usar a ferramenta como etapa de um pipeline: ela falha o build quan
 | Regra | O que verifica | Referência OWASP |
 |---|---|---|
 | **R1. Permissões** | Ausência de `permissions`, `write-all` e permissões de escrita por escopo | CICD-SEC-5 |
+| **R2. Segredos** | `toJSON(secrets)`, segredos impressos no log (direto ou via `env`), segredos interpolados em `run:`, segredos em `env` de workflow/job, credenciais escritas no arquivo (formatos conhecidos e nomes sensíveis) e `secrets: inherit` | CICD-SEC-6 |
+| **R3. Entradas externas** | Checkout do código de um pull request de terceiros em workflows `pull_request_target`, `workflow_run` ou `issue_comment` ("pwn request") | CICD-SEC-4 |
+| **R4. Injeção de código** | Contextos controláveis por atacantes (título de issue, nome de branch, mensagem de commit, `inputs.*` etc.) interpolados em `run:` ou `actions/github-script` | CICD-SEC-4 |
 | **R5. Actions externas** | `uses:` sem fixação por SHA de commit (branch, tag, sem versão, imagem Docker sem digest) | CICD-SEC-3 |
 
-Previstas: R2 (segredos), R3 (entradas externas), R4 (injeção de código), análise das Actions externas (verificação, busca de código e análise estática com AST) e exportação em JSON/SARIF. Veja o [plano de execução](docs/plano-de-execucao.md).
+Previstas: análise das Actions externas (verificação, busca de código e análise estática com AST) e exportação em JSON/SARIF. Veja o [plano de execução](docs/plano-de-execucao.md).
 
 ## Testes
 
@@ -111,7 +114,7 @@ atalaiascan/
 ├── internal/
 │   ├── model/           # Finding, Severity, ActionRef
 │   ├── parser/          # módulo 1: Parser YAML (com linha/coluna)
-│   ├── rules/           # módulo 2: Motor de Regras (R1, R5, ...)
+│   ├── rules/           # módulo 2: Motor de Regras (R1 a R5)
 │   └── report/          # módulo 4: relatório de terminal
 ├── testdata/workflows/  # fixtures usadas nos testes
 └── docs/                # plano de execução e memória do projeto
