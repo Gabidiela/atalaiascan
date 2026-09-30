@@ -1,0 +1,19 @@
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    env: &common
+      FOO: bar
+    steps:
+      - &checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+  b:
+    runs-on: ubuntu-latest
+    env:
+      <<: *common
+      BAZ: qux
+    steps:
+      - *checkout

@@ -1,0 +1,213 @@
+// Package parser lê workflows do GitHub Actions e os estrutura preservando
+// a posição (linha/coluna) de cada elemento.
+package parser
+
+import (
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/Gabidiela/atalaiascan/internal/model"
+
+	"gopkg.in/yaml.v3"
+)
+
+// KV é um par chave/valor com as posições da chave e do valor.
+type KV struct {
+	Key      string
+	Value    string
+	Pos      model.Pos
+	ValuePos model.Pos
+}
+
+// Permissions representa um bloco `permissions:`. Shorthand é preenchido
+// para as formas `read-all` / `write-all`; Scopes para a forma de mapa.
+type Permissions struct {
+	Pos       model.Pos
+	Shorthand string
+	Scopes    []KV
+}
+
+// Trigger é um evento em `on:`.
+type Trigger struct {
+	Name string
+	Pos  model.Pos
+}
+
+// Step é um passo de um job.
+type Step struct {
+	Pos    model.Pos
+	ID     string
+	Name   string
+	Uses   *model.ActionRef
+	Run    string
+	RunPos model.Pos
+	With   []KV
+	Env    []KV
+}
+
+// Job é um job do workflow. Uses é preenchido para workflows reutilizáveis.
+type Job struct {
+	ID          string
+	Pos         model.Pos
+	Name        string
+	Permissions *Permissions // nil quando o job não define permissions
+	Env         []KV
+	Uses        *model.ActionRef
+	Steps       []*Step
+}
+
+// Workflow é a estrutura navegável de um arquivo de workflow.
+type Workflow struct {
+	File        string
+	Name        string
+	Triggers    []Trigger
+	Permissions *Permissions // nil quando o workflow não define permissions
+	Env         []KV
+	Jobs        []*Job
+}
+
+// ParseFile lê e interpreta um arquivo de workflow.
+func ParseFile(path string) (*Workflow, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(path, data)
+}
+
+// Parse interpreta o conteúdo de um workflow. file é usado apenas nos relatórios.
+func Parse(file string, data []byte) (*Workflow, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("%s: YAML inválido: %w", file, err)
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
+		return nil, fmt.Errorf("%s: arquivo vazio", file)
+	}
+	root := deref(doc.Content[0])
+	if root.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("%s: a raiz do workflow deve ser um mapa", file)
+	}
+
+	jobsNode := get(root, "jobs")
+	if jobsNode == nil {
+		return nil, fmt.Errorf("%s: %w", file, errNoJobs)
+	}
+
+	wf := &Workflow{
+		File:        file,
+		Name:        scalar(get(root, "name")),
+		Triggers:    parseTriggers(get(root, "on")),
+		Permissions: parsePermissions(get(root, "permissions")),
+		Env:         keyValues(get(root, "env")),
+	}
+	for _, f := range fields(jobsNode) {
+		wf.Jobs = append(wf.Jobs, parseJob(f.key, f.val))
+	}
+	return wf, nil
+}
+
+var errNoJobs = errors.New("workflow sem a chave `jobs`")
+
+func parseTriggers(n *yaml.Node) []Trigger {
+	n = deref(n)
+	if n == nil {
+		return nil
+	}
+	switch n.Kind {
+	case yaml.ScalarNode:
+		return []Trigger{{Name: n.Value, Pos: pos(n)}}
+	case yaml.SequenceNode:
+		var out []Trigger
+		for _, c := range n.Content {
+			if s := scalar(c); s != "" {
+				out = append(out, Trigger{Name: s, Pos: pos(c)})
+			}
+		}
+		return out
+	case yaml.MappingNode:
+		var out []Trigger
+		for _, f := range fields(n) {
+			out = append(out, Trigger{Name: f.key.Value, Pos: pos(f.key)})
+		}
+		return out
+	}
+	return nil
+}
+
+func parsePermissions(n *yaml.Node) *Permissions {
+	n = deref(n)
+	if n == nil {
+		return nil
+	}
+	p := &Permissions{Pos: pos(n)}
+	switch n.Kind {
+	case yaml.ScalarNode:
+		p.Shorthand = n.Value
+	case yaml.MappingNode:
+		p.Scopes = keyValues(n)
+	}
+	return p
+}
+
+func parseJob(key, n *yaml.Node) *Job {
+	j := &Job{
+		ID:          key.Value,
+		Pos:         pos(key),
+		Name:        scalar(get(n, "name")),
+		Permissions: parsePermissions(get(n, "permissions")),
+		Env:         keyValues(get(n, "env")),
+	}
+	if u := get(n, "uses"); u != nil {
+		ref := model.ParseUses(scalar(u), pos(u))
+		j.Uses = &ref
+	}
+	if steps := deref(get(n, "steps")); steps != nil && steps.Kind == yaml.SequenceNode {
+		for _, s := range steps.Content {
+			j.Steps = append(j.Steps, parseStep(s))
+		}
+	}
+	return j
+}
+
+func parseStep(n *yaml.Node) *Step {
+	n = deref(n)
+	s := &Step{
+		Pos:  pos(n),
+		ID:   scalar(get(n, "id")),
+		Name: scalar(get(n, "name")),
+		With: keyValues(get(n, "with")),
+		Env:  keyValues(get(n, "env")),
+	}
+	if u := get(n, "uses"); u != nil {
+		ref := model.ParseUses(scalar(u), pos(u))
+		s.Uses = &ref
+	}
+	if r := get(n, "run"); r != nil {
+		s.Run = scalar(r)
+		s.RunPos = pos(r)
+	}
+	return s
+}
+
+// Actions devolve todas as referências `uses:` do workflow (steps e workflows
+// reutilizáveis), sem duplicatas, na ordem em que aparecem.
+func (w *Workflow) Actions() []model.ActionRef {
+	seen := map[string]bool{}
+	var out []model.ActionRef
+	add := func(r *model.ActionRef) {
+		if r == nil || r.Kind == model.KindLocal || seen[r.Raw] {
+			return
+		}
+		seen[r.Raw] = true
+		out = append(out, *r)
+	}
+	for _, j := range w.Jobs {
+		add(j.Uses)
+		for _, s := range j.Steps {
+			add(s.Uses)
+		}
+	}
+	return out
+}

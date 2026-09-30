@@ -1,0 +1,23 @@
+name: Vulnerável
+on: [push, pull_request_target]
+
+permissions: write-all
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: some-org/some-action@main
+      - uses: some-org/no-version
+      - uses: docker://alpine:3.19
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-go@v5
+  reuse:
+    uses: org/repo/.github/workflows/ci.yml@v1
