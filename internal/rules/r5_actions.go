@@ -21,23 +21,25 @@ func (r PinnedActions) Check(wf *parser.Workflow) []model.Finding {
 	var out []model.Finding
 	for _, j := range wf.Jobs {
 		if j.Uses != nil {
-			out = append(out, r.checkRef(wf.File, *j.Uses)...)
+			out = append(out, CheckPinned(wf.File, *j.Uses)...)
 		}
 		for _, s := range j.Steps {
 			if s.Uses != nil {
-				out = append(out, r.checkRef(wf.File, *s.Uses)...)
+				out = append(out, CheckPinned(wf.File, *s.Uses)...)
 			}
 		}
 	}
 	return out
 }
 
-func (r PinnedActions) checkRef(file string, ref model.ActionRef) []model.Finding {
+// CheckPinned aplica a verificação da R5 a uma única referência. É usada
+// também pelo Analisador de Componentes nas dependências das Actions.
+func CheckPinned(file string, ref model.ActionRef) []model.Finding {
 	if ref.IsPinned() {
 		return nil
 	}
 	f := model.Finding{
-		RuleID:    r.ID(),
+		RuleID:    PinnedActions{}.ID(),
 		File:      file,
 		Pos:       ref.Pos,
 		Evidence:  "uses: " + ref.Raw,

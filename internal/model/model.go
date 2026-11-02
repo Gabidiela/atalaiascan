@@ -46,6 +46,9 @@ type Finding struct {
 	Pos       Pos
 	Evidence  string
 	Reference string // categoria OWASP Top 10 CI/CD, ex.: CICD-SEC-3
+	// Origin é o caminho de dependência até o arquivo do achado, quando ele
+	// não é o próprio workflow analisado (ex.: "ci.yml → org/a@v1 → org/b@main").
+	Origin string
 }
 
 // ActionKind indica de onde vem uma referência `uses:`.

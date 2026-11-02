@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 
 	"github.com/Gabidiela/atalaiascan/internal/model"
 
@@ -61,6 +62,9 @@ func Terminal(w io.Writer, results []FileResult) {
 				}
 				fmt.Fprintln(w)
 			}
+			if f.Origin != "" {
+				dim.Fprintf(w, "         via %s\n", f.Origin)
+			}
 		}
 	}
 
@@ -79,4 +83,35 @@ func Terminal(w io.Writer, results []FileResult) {
 		}
 	}
 	fmt.Fprintln(w)
+}
+
+// ComponentSummary resume o que o Analisador de Componentes processou.
+type ComponentSummary struct {
+	Total    int
+	ByType   map[string]int
+	Errors   []string // componentes que não puderam ser obtidos
+	Requests int64    // requisições feitas à API do GitHub
+}
+
+// Components escreve o resumo das Actions analisadas e os avisos de erro.
+func Components(w io.Writer, s ComponentSummary) {
+	dim := color.New(color.Faint)
+	warn := color.New(color.FgYellow)
+	types := make([]string, 0, len(s.ByType))
+	for t := range s.ByType {
+		types = append(types, t)
+	}
+	sort.Strings(types)
+	parts := make([]string, 0, len(types))
+	for _, t := range types {
+		parts = append(parts, fmt.Sprintf("%d %s", s.ByType[t], t))
+	}
+	dim.Fprintf(w, "\nActions analisadas: %d", s.Total)
+	if len(parts) > 0 {
+		dim.Fprintf(w, " (%s)", strings.Join(parts, ", "))
+	}
+	dim.Fprintf(w, "; %d requisição(ões) à API\n", s.Requests)
+	for _, e := range s.Errors {
+		warn.Fprintf(w, "aviso: %s\n", e)
+	}
 }

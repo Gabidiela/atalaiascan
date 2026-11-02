@@ -128,9 +128,9 @@ Correções, ajustes de resultados solicitados pela escrita e apoio à demonstra
 
 ## Checklist
 
-- [ ] S1 Ambiente + parser + R1/R5
-- [ ] S2 R2, R3, R4
-- [ ] S3 Componentes A/B + recursão por profundidade
+- [x] S1 Ambiente + parser + R1/R5
+- [x] S2 R2, R3, R4
+- [x] S3 Componentes A/B + recursão por profundidade
 - [ ] S4 SAST com AST
 - [ ] S5 Relatório + experimento de profundidade
 - [ ] S6 Endurecimento + v1.0
