@@ -7,14 +7,14 @@ Ferramenta de linha de comando (CLI), escrita em Go, para detectar vulnerabilida
 
 Projeto do TCC II do Bacharelado em Sistemas de Informação do IFBA, Campus Vitória da Conquista.
 
-> **Status:** em desenvolvimento. Hoje a ferramenta analisa a configuração dos workflows com as cinco regras (R1 a R5) e baixa o código das Actions referenciadas (e de suas dependências) pela API do GitHub. A análise estática desse código e a exportação em JSON/SARIF estão no [plano de execução](docs/plano-de-execucao.md).
+> **Status:** em desenvolvimento. Hoje a ferramenta analisa a configuração dos workflows com as cinco regras (R1 a R5) baixa o código das Actions referenciadas (e de suas dependências) pela API do GitHub e faz a análise estática desse código com AST (tree-sitter). A exportação em JSON/SARIF está no [plano de execução](docs/plano-de-execucao.md).
 
 ## Requisitos
 
 - [Go](https://go.dev/dl/) 1.27 ou superior (`go version` para conferir).
 - Git.
 
-Por enquanto não há dependências de sistema além do Go. Quando o módulo de análise estática (tree-sitter) for adicionado, será necessário um compilador C (`gcc` ou `clang`), porque ele usa cgo.
+- Um compilador C (`gcc` ou `clang`): a análise estática usa o tree-sitter via cgo. No Ubuntu, `sudo apt install build-essential`; no macOS, `xcode-select --install`.
 
 ## Como rodar localmente
 
@@ -118,9 +118,30 @@ Para cada Action referenciada, a ferramenta resolve o `@ref` (SHA, SHA abreviado
 | **R5 (transitiva)** | Dependências de uma Action sem fixação por SHA. O achado aponta para o `action.yml` da Action e mostra o caminho de origem (`via ci.yml → org/a@v1`) | CICD-SEC-3 |
 | **A1. Action inacessível** | A Action não existe mais ou é privada: o código não pode ser analisado, e um owner removido pode ter o nome registrado por terceiros (*repojacking*) | CICD-SEC-3 |
 
-Limitações atuais: diretórios `node_modules/` das Actions não são baixados; `uses: ./caminho` dentro de Actions remotas não é seguido.
+### Análise estática do código das Actions (SAST)
 
-Previstas: análise estática com AST do código das Actions e exportação em JSON/SARIF. Veja o [plano de execução](docs/plano-de-execucao.md).
+O código é analisado sobre a AST gerada pelo [tree-sitter](https://tree-sitter.github.io/), e não por busca textual: chamadas em comentários ou dentro de strings não geram achados, e dá para distinguir um comando constante (`exec("git status")`) de um montado em tempo de execução (`exec(cmd)`).
+
+| O que é analisado | Linguagem |
+|---|---|
+| Actions **node**: os arquivos executados (`runs.main`, `pre`, `post`) | JavaScript |
+| Actions **composite** e workflows reutilizáveis: os passos `run:` (também com R2 e R4) e os scripts da Action | bash, Python |
+| Actions **docker**: as instruções `FROM` e `RUN` do Dockerfile e os scripts da Action | bash, Python |
+| Scripts avulsos (`.sh`, `.js`, `.ts`, `.py` ou com shebang), exceto testes e `.github/` | bash, JS/TS, Python |
+
+| Detector | O que procura | Severidade |
+|---|---|---|
+| **S1. Requisições externas** | `curl`, `wget`, `fetch`, `http(s).request`, `axios`, `requests`, `urlopen` | Baixa; Média sem TLS; **Crítica** para download e execução (`curl \| sh`, `bash <(curl ...)`, `eval "$(curl ...)"`) |
+| **S2. Execução dinâmica** | `eval`/`Function`/`vm` com valor calculado; comandos de shell montados em tempo de execução (`child_process.exec`, `spawn` com `shell: true`, `subprocess` com `shell=True`, `os.system`, `bash -c "$X"`) | Alta para `eval`; Média para shell |
+| **S3. Variáveis sensíveis** | Leitura de variáveis com nomes de credenciais (`*_TOKEN`, `*SECRET*`...); listagem/serialização de todo o ambiente; leitura da memória do runner (`/proc/*/mem`, `Runner.Worker`, como no caso tj-actions/changed-files) | Baixa; Média; **Crítica** |
+| **S4. GITHUB_ENV / GITHUB_PATH** | Escrita nesses arquivos, que alteram os passos seguintes do job | Média em shell; Alta para variáveis que carregam código (`LD_PRELOAD`, `NODE_OPTIONS`, `BASH_ENV`...) |
+| **S5. Permissões elevadas** | `sudo`, `chmod 777`/setuid, `docker run --privileged` | Baixa a Média |
+
+Os detectores foram calibrados com Actions oficiais (`actions/checkout`, `setup-go`, `upload-artifact`, `github-script`, `labeler`, `upload-pages-artifact`): nelas não há achados de SAST acima de Baixa. As fixtures de Actions maliciosas simuladas ficam em [testdata/actions/](testdata/actions/).
+
+Limitações atuais: diretórios `node_modules/` das Actions não são baixados; `uses: ./caminho` dentro de Actions remotas não é seguido; passos em PowerShell não são analisados; o código empacotado (`dist/`) das Actions node inclui as bibliotecas `@actions/*`, que geram achados de severidade Baixa; comandos dentro de strings passadas a `exec` não são analisados como shell.
+
+Prevista: exportação em JSON/SARIF. Veja o [plano de execução](docs/plano-de-execucao.md).
 
 ## Testes
 
@@ -141,12 +162,13 @@ atalaiascan/
 │   ├── parser/          # módulo 1: Parser YAML (com linha/coluna)
 │   ├── rules/           # módulo 2: Motor de Regras (R1 a R5)
 │   ├── components/      # módulo 3: verificação, busca e cache das Actions
+│   │   └── sast/        # módulo 3C: análise estática com tree-sitter
 │   └── report/          # módulo 4: relatório de terminal
-├── testdata/workflows/  # fixtures usadas nos testes
+├── testdata/            # workflows e Actions de exemplo usados nos testes
 └── docs/                # plano de execução e memória do projeto
 ```
 
-O fluxo é: **Parser YAML → Motor de Regras → Analisador de Componentes → Gerador de Relatório**. A análise estática do código das Actions (parte C do módulo 3) ainda não foi implementada.
+O fluxo é: **Parser YAML → Motor de Regras → Analisador de Componentes → Gerador de Relatório**.
 
 ## Documentação
 

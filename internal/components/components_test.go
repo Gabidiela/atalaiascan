@@ -288,10 +288,20 @@ func TestCacheAvoidsRequests(t *testing.T) {
 }
 
 func TestSameCommitDifferentRefs(t *testing.T) {
+	for _, order := range [][]string{{"v1", sha('a')}, {sha('a'), "v1"}} {
+		r, _ := newTestResolver(t, cycleGitHub(), 0)
+		cs := r.Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/a@" + order[0]), uses("org/a@" + order[1])})
+		if len(cs) != 1 || cs[0].Ref.Ref != order[0] || cs[0].Err != nil {
+			t.Errorf("ordem %v: componentes = %v, quer só o primeiro (mesmo commit)", order, labels(cs))
+		}
+	}
+}
+
+func TestPinnedBySHA(t *testing.T) {
 	r, _ := newTestResolver(t, cycleGitHub(), 0)
-	cs := r.Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/a@v1"), uses("org/a@" + sha('a'))})
-	if len(cs) != 1 {
-		t.Errorf("componentes = %v, quer só um (mesmo commit)", labels(cs))
+	cs := r.Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/a@" + sha('a'))})
+	if len(cs) != 1 || cs[0].RefType != RefSHA || cs[0].Type != TypeComposite {
+		t.Fatalf("componentes = %+v, quer org/a analisada", cs)
 	}
 }
 

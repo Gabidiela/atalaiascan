@@ -54,12 +54,16 @@ func (c *Component) Origin() string {
 }
 
 // File identifica o arquivo de metadados do componente nos relatórios.
-func (c *Component) File() string {
+func (c *Component) File() string { return c.FileAt(c.MetaFile) }
+
+// FileAt identifica nos relatórios um arquivo do repositório do componente
+// (rel é relativo à raiz do repositório).
+func (c *Component) FileAt(rel string) string {
 	short := c.SHA
 	if len(short) > 7 {
 		short = short[:7]
 	}
-	return fmt.Sprintf("%s@%s/%s", c.Ref.Slug(), short, c.MetaFile)
+	return fmt.Sprintf("%s@%s/%s", c.Ref.Slug(), short, rel)
 }
 
 // Resolver percorre as Actions referenciadas e suas dependências até Depth
@@ -110,8 +114,9 @@ func (r *Resolver) Resolve(ctx context.Context, file string, refs []model.Action
 		r.analyze(ctx, c)
 		if c.SHA != "" {
 			// Refs diferentes (tag e SHA) que levam ao mesmo commit.
+			// Para refs por SHA completo, key == rawKey (já marcada acima).
 			key := strings.ToLower(it.ref.Slug()+"/"+it.ref.Path) + "@" + c.SHA
-			if r.seen[key] {
+			if key != rawKey && r.seen[key] {
 				continue
 			}
 			r.seen[key] = true

@@ -45,6 +45,7 @@ type Step struct {
 	RunPos model.Pos
 	// RunLiteral indica `run: |`: o conteúdo começa na linha seguinte a RunPos.
 	RunLiteral bool
+	Shell      string // valor de `shell:`; vazio usa o padrão do runner (bash)
 	With       []KV
 	Env        []KV
 }
@@ -180,11 +181,12 @@ func parseJob(key, n *yaml.Node) *Job {
 func parseStep(n *yaml.Node) *Step {
 	n = deref(n)
 	s := &Step{
-		Pos:  pos(n),
-		ID:   scalar(get(n, "id")),
-		Name: scalar(get(n, "name")),
-		With: keyValues(get(n, "with")),
-		Env:  keyValues(get(n, "env")),
+		Pos:   pos(n),
+		ID:    scalar(get(n, "id")),
+		Name:  scalar(get(n, "name")),
+		Shell: scalar(get(n, "shell")),
+		With:  keyValues(get(n, "with")),
+		Env:   keyValues(get(n, "env")),
 	}
 	if u := get(n, "uses"); u != nil {
 		ref := model.ParseUses(scalar(u), pos(u))

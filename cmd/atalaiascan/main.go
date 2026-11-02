@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Gabidiela/atalaiascan/internal/components"
+	"github.com/Gabidiela/atalaiascan/internal/components/sast"
 	"github.com/Gabidiela/atalaiascan/internal/parser"
 	"github.com/Gabidiela/atalaiascan/internal/report"
 	"github.com/Gabidiela/atalaiascan/internal/rules"
@@ -139,7 +140,7 @@ func componentResults(cs []*components.Component, wf *report.FileResult) []repor
 	var out []report.FileResult
 	byFile := map[string]int{}
 	for _, c := range cs {
-		for _, f := range c.Findings() {
+		for _, f := range append(c.Findings(), sast.AnalyzeComponent(c)...) {
 			if f.File == wf.File {
 				wf.Findings = append(wf.Findings, f)
 				continue

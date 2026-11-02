@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/fatih/color v1.19.0
+	github.com/smacker/go-tree-sitter v0.0.0-20240827094217-dd81d9e9be82
 	github.com/spf13/cobra v1.10.2
 	gopkg.in/yaml.v3 v3.0.1
 )
