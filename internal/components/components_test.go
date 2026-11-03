@@ -28,6 +28,7 @@ type fakeRepo struct {
 type fakeGitHub struct {
 	repos       map[string]*fakeRepo // "owner/repo"
 	rateLimited bool
+	tarballs    int // downloads do repositório inteiro
 }
 
 func sha(c byte) string { return strings.Repeat(string(c), 40) }
@@ -75,7 +76,15 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Write([]byte(`{}`))
+	case op == "contents":
+		content, ok := repo.files[r.URL.Query().Get("ref")][rest]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(content))
 	case op == "tarball":
+		g.tarballs++
 		files, ok := repo.files[rest]
 		if !ok {
 			http.NotFound(w, r)
@@ -242,10 +251,15 @@ func TestNodeActionInSubdirAndExtraction(t *testing.T) {
 }
 
 func TestReusableWorkflow(t *testing.T) {
-	r, _ := newTestResolver(t, cycleGitHub(), 0)
+	g := cycleGitHub()
+	r, client := newTestResolver(t, g, 0)
 	c := r.Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/wf/.github/workflows/build.yml@v1")})[0]
 	if c.Err != nil || c.Type != TypeWorkflow || len(c.Deps) != 1 || c.Deps[0].Raw != "actions/checkout@v4" {
 		t.Fatalf("componente = %+v", c)
+	}
+	// Só o arquivo é baixado: commits + git/ref/tags + contents, sem tarball.
+	if g.tarballs != 0 || client.Requests() != 3 {
+		t.Errorf("tarballs = %d, requisições = %d; quer 0 e 3", g.tarballs, client.Requests())
 	}
 	if fs := c.Findings(); len(fs) != 1 || fs[0].File != "org/wf@ddddddd/.github/workflows/build.yml" {
 		t.Errorf("achados = %+v", fs)
@@ -392,5 +406,30 @@ func TestClassifyOffline(t *testing.T) {
 	}
 	if !IsWorkflow(uses("o/r/.github/workflows/x.yml@v1")) || IsWorkflow(uses("o/r/sub@v1")) {
 		t.Error("IsWorkflow")
+	}
+}
+
+func TestFailedDownloadNotRepeated(t *testing.T) {
+	g := cycleGitHub()
+	// Tarball corrompido: a extração falha.
+	g.repos["org/a"].files[sha('a')] = nil
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/tarball/") {
+			g.tarballs++
+			w.Write([]byte("não é gzip"))
+			return
+		}
+		g.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	c := NewClient("")
+	c.BaseURL = srv.URL
+	r := NewResolver(&Fetcher{Client: c, Dir: t.TempDir(), RefTTL: time.Hour}, 0)
+	cs := r.Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/a@v1"), uses("org/a/sub@v1")})
+	if len(cs) != 2 || cs[0].Err == nil || cs[1].Err == nil {
+		t.Fatalf("componentes = %+v", cs)
+	}
+	if g.tarballs != 1 {
+		t.Errorf("tarball baixado %d vezes, quer 1", g.tarballs)
 	}
 }

@@ -152,3 +152,21 @@ func (c *Client) Tarball(ctx context.Context, owner, repo, sha string) (io.ReadC
 	}
 	return resp.Body, nil
 }
+
+// File baixa um único arquivo do repositório no commit sha.
+func (c *Client) File(ctx context.Context, owner, repo, sha, path string) ([]byte, error) {
+	resp, err := c.get(ctx, repoPath(owner, repo)+"/contents/"+escapeRef(path)+"?ref="+url.QueryEscape(sha),
+		"application/vnd.github.raw")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxFileSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxFileSize {
+		return nil, fmt.Errorf("%s excede %d MB", path, maxFileSize>>20)
+	}
+	return data, nil
+}

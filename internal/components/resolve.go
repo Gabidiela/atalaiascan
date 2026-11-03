@@ -28,7 +28,9 @@ type Component struct {
 	Chain []string // caminho desde o workflow até quem referenciou este componente
 	// ParentFile é o arquivo onde está o `uses:` (o workflow ou o action.yml do pai).
 	ParentFile string
-	Depth      int // 0 = referenciado diretamente pelo workflow
+	// Entry é o `uses:` no workflow analisado que levou até este componente.
+	Entry model.Location
+	Depth int // 0 = referenciado diretamente pelo workflow
 
 	RefType    RefType
 	SHA        string
@@ -66,6 +68,22 @@ func (c *Component) FileAt(rel string) string {
 	return fmt.Sprintf("%s@%s/%s", c.Ref.Slug(), short, rel)
 }
 
+// Locate associa o achado a um arquivo do componente (rel é relativo à raiz
+// do repositório): nome para o relatório, link para o código, origem e o
+// `uses:` do workflow que levou até ele.
+func (c *Component) Locate(f *model.Finding, rel string) {
+	f.File = c.FileAt(rel)
+	f.Origin = c.Origin()
+	entry := c.Entry
+	f.Entry = &entry
+	if c.SHA != "" {
+		f.URL = fmt.Sprintf("https://github.com/%s/blob/%s/%s", c.Ref.Slug(), c.SHA, rel)
+		if f.Pos.Line > 0 {
+			f.URL += fmt.Sprintf("#L%d", f.Pos.Line)
+		}
+	}
+}
+
 // Resolver percorre as Actions referenciadas e suas dependências até Depth
 // níveis abaixo do workflow. É reaproveitado entre workflows: cada
 // componente (owner/repo/path@sha) é analisado uma única vez.
@@ -89,11 +107,12 @@ func (r *Resolver) Resolve(ctx context.Context, file string, refs []model.Action
 		ref    model.ActionRef
 		chain  []string
 		parent string
+		entry  model.Location
 		depth  int
 	}
 	queue := make([]item, 0, len(refs))
 	for _, a := range refs {
-		queue = append(queue, item{a, []string{file}, file, 0})
+		queue = append(queue, item{a, []string{file}, file, model.Location{File: file, Pos: a.Pos}, 0})
 	}
 
 	var out []*Component
@@ -110,7 +129,7 @@ func (r *Resolver) Resolve(ctx context.Context, file string, refs []model.Action
 		}
 		r.seen[rawKey] = true
 
-		c := &Component{Ref: it.ref, Chain: it.chain, ParentFile: it.parent, Depth: it.depth, Trusted: IsTrusted(it.ref)}
+		c := &Component{Ref: it.ref, Chain: it.chain, ParentFile: it.parent, Entry: it.entry, Depth: it.depth, Trusted: IsTrusted(it.ref)}
 		r.analyze(ctx, c)
 		if c.SHA != "" {
 			// Refs diferentes (tag e SHA) que levam ao mesmo commit.
@@ -125,7 +144,7 @@ func (r *Resolver) Resolve(ctx context.Context, file string, refs []model.Action
 
 		if it.depth < r.Depth {
 			for _, d := range c.Deps {
-				queue = append(queue, item{d, append(append([]string{}, it.chain...), c.Label()), c.File(), it.depth + 1})
+				queue = append(queue, item{d, append(append([]string{}, it.chain...), c.Label()), c.File(), it.entry, it.depth + 1})
 			}
 		}
 	}
@@ -151,7 +170,12 @@ func (r *Resolver) analyze(ctx context.Context, c *Component) {
 	sha, typ, err := r.Fetcher.Resolve(ctx, c.Ref.Owner, c.Ref.Repo, c.Ref.Ref)
 	if err == nil {
 		c.SHA, c.RefType = sha, typ
-		c.Dir, err = r.Fetcher.Source(ctx, c.Ref.Owner, c.Ref.Repo, sha)
+		if IsWorkflow(c.Ref) {
+			// Um workflow é um arquivo só: não vale baixar o repositório inteiro.
+			c.Dir, err = r.Fetcher.File(ctx, c.Ref.Owner, c.Ref.Repo, sha, c.Ref.Path)
+		} else {
+			c.Dir, err = r.Fetcher.Source(ctx, c.Ref.Owner, c.Ref.Repo, sha)
+		}
 	}
 	var rl *RateLimitError
 	switch {
@@ -238,11 +262,13 @@ func (c *Component) Findings() []model.Finding {
 		})
 		if c.Depth > 0 {
 			out[len(out)-1].Origin = strings.Join(c.Chain, " → ")
+			entry := c.Entry
+			out[len(out)-1].Entry = &entry
 		}
 	}
 	for _, d := range c.Deps {
 		for _, f := range rules.CheckPinned(c.File(), d) {
-			f.Origin = c.Origin()
+			c.Locate(&f, c.MetaFile)
 			out = append(out, f)
 		}
 	}

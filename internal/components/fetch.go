@@ -28,6 +28,10 @@ type Fetcher struct {
 	Client *Client
 	Dir    string        // diretório do cache
 	RefTTL time.Duration // validade da resolução de tags/branches (podem mudar)
+
+	// failed guarda, durante a execução, os downloads que falharam (ex.:
+	// repositório grande demais), para não repeti-los a cada referência.
+	failed map[string]error
 }
 
 // DefaultCacheDir devolve o diretório de cache padrão do usuário.
@@ -79,6 +83,48 @@ func (f *Fetcher) Source(ctx context.Context, owner, repo, sha string) (string, 
 	if isDir(dir) {
 		return dir, nil
 	}
+	key := strings.ToLower(owner+"/"+repo) + "@" + sha
+	if err, ok := f.failed[key]; ok {
+		return "", err
+	}
+	dir, err := f.download(ctx, owner, repo, sha, dir)
+	if err != nil {
+		var rl *RateLimitError
+		if !errors.As(err, &rl) && !errors.Is(err, context.Canceled) {
+			if f.failed == nil {
+				f.failed = map[string]error{}
+			}
+			f.failed[key] = err
+		}
+		return "", err
+	}
+	return dir, nil
+}
+
+// File devolve um diretório que contém apenas o arquivo rel do repositório
+// no commit sha, baixando-o se ainda não estiver no cache. Usado para
+// workflows reutilizáveis, que são um arquivo só.
+func (f *Fetcher) File(ctx context.Context, owner, repo, sha, rel string) (string, error) {
+	root := filepath.Join(f.Dir, "files", strings.ToLower(owner), strings.ToLower(repo), sha)
+	clean, ok := safeRelPath("x/" + rel)
+	if !ok {
+		return "", fmt.Errorf("caminho inválido: %s", rel)
+	}
+	target := filepath.Join(root, filepath.FromSlash(clean))
+	if _, err := os.Stat(target); err == nil {
+		return root, nil
+	}
+	data, err := f.Client.File(ctx, owner, repo, sha, clean)
+	if err != nil {
+		return "", err
+	}
+	if err := writeFileAtomic(target, data); err != nil {
+		return "", err
+	}
+	return root, nil
+}
+
+func (f *Fetcher) download(ctx context.Context, owner, repo, sha, dir string) (string, error) {
 	body, err := f.Client.Tarball(ctx, owner, repo, sha)
 	if err != nil {
 		return "", err

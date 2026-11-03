@@ -17,6 +17,7 @@ import (
 	"github.com/Gabidiela/atalaiascan/internal/report"
 	"github.com/Gabidiela/atalaiascan/internal/rules"
 
+	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 )
 
@@ -50,11 +51,17 @@ type exitCodeError struct{ code int }
 
 func (e *exitCodeError) Error() string { return fmt.Sprintf("saída %d", e.code) }
 
+// version é definida na compilação: -ldflags "-X main.version=v1.0.0".
+var version = "dev"
+
 func analyzeCmd() *cobra.Command {
 	var (
-		depth    int
-		noFetch  bool
-		cacheDir string
+		depth       int
+		noFetch     bool
+		cacheDir    string
+		format      string
+		output      string
+		minSeverity string
 	)
 	cmd := &cobra.Command{
 		Use:   "analyze <workflow.yml | diretório>",
@@ -63,6 +70,13 @@ func analyzeCmd() *cobra.Command {
 			".github/workflows, apenas essa pasta é analisada.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			minSev, err := report.ParseSeverity(minSeverity)
+			if err != nil {
+				return err
+			}
+			if format != "terminal" && format != "json" && format != "sarif" {
+				return fmt.Errorf("formato desconhecido %q (use terminal, json ou sarif)", format)
+			}
 			files, err := collectFiles(args[0])
 			if err != nil {
 				return err
@@ -73,6 +87,7 @@ func analyzeCmd() *cobra.Command {
 
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
+			start := time.Now()
 
 			var resolver *components.Resolver
 			var client *components.Client
@@ -84,7 +99,7 @@ func analyzeCmd() *cobra.Command {
 			}
 
 			var results []report.FileResult
-			var comps []*components.Component
+			var comps []report.ComponentInfo
 			failed := false
 			for _, f := range files {
 				wf, err := parser.ParseFile(f)
@@ -98,8 +113,9 @@ func analyzeCmd() *cobra.Command {
 				var deps []report.FileResult
 				if resolver != nil {
 					cs := resolver.Resolve(ctx, f, res.Actions)
-					comps = append(comps, cs...)
-					deps = componentResults(cs, &fr)
+					var infos []report.ComponentInfo
+					deps, infos = componentResults(cs, &fr)
+					comps = append(comps, infos...)
 				}
 				results = append(results, fr)
 				results = append(results, deps...)
@@ -107,10 +123,46 @@ func analyzeCmd() *cobra.Command {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			results = report.Filter(results, minSev)
 
-			report.Terminal(cmd.OutOrStdout(), results)
+			rep := report.Report{
+				ToolVersion: version,
+				Target:      args[0],
+				Depth:       -1,
+				MinSeverity: minSev,
+				Files:       results,
+				Components:  comps,
+				Duration:    time.Since(start),
+				GeneratedAt: time.Now(),
+			}
 			if resolver != nil {
-				report.Components(cmd.ErrOrStderr(), summarize(comps, client.Requests()))
+				rep.Depth = depth
+				rep.Requests = client.Requests()
+			}
+
+			out := cmd.OutOrStdout()
+			if output != "" {
+				fh, err := os.Create(output)
+				if err != nil {
+					return err
+				}
+				defer fh.Close()
+				out = fh
+				color.NoColor = true
+			}
+			switch format {
+			case "json":
+				err = report.JSON(out, rep)
+			case "sarif":
+				err = report.SARIF(out, rep)
+			default:
+				report.Terminal(out, results)
+			}
+			if err != nil {
+				return err
+			}
+			if resolver != nil {
+				report.Components(cmd.ErrOrStderr(), summarize(comps, rep.Requests))
 			}
 
 			if failed {
@@ -124,23 +176,39 @@ func analyzeCmd() *cobra.Command {
 			return nil
 		},
 	}
+	// Padrão definido no experimento de profundidade (docs/experimento-profundidade.md).
 	cmd.Flags().IntVar(&depth, "depth", 1,
 		"níveis de dependências das Actions a analisar (0 = só as referenciadas pelo workflow)")
 	cmd.Flags().BoolVar(&noFetch, "no-fetch", false,
 		"não consulta a API do GitHub: analisa apenas a configuração dos workflows")
 	cmd.Flags().StringVar(&cacheDir, "cache-dir", components.DefaultCacheDir(),
 		"diretório do cache das Actions baixadas")
+	cmd.Flags().StringVarP(&format, "format", "f", "terminal", "formato da saída: terminal, json ou sarif")
+	cmd.Flags().StringVarP(&output, "output", "o", "", "grava o relatório neste arquivo em vez da saída padrão")
+	cmd.Flags().StringVar(&minSeverity, "min-severity", "baixa",
+		"omite achados abaixo desta severidade (baixa, media, alta, critica); também vale para o código de saída")
 	return cmd
 }
 
 // componentResults separa os achados dos componentes: os que apontam para o
 // próprio workflow (ex.: Action inacessível) vão para wf; os demais são
-// agrupados pelo arquivo da Action.
-func componentResults(cs []*components.Component, wf *report.FileResult) []report.FileResult {
+// agrupados pelo arquivo da Action. Devolve também o resumo de cada componente.
+func componentResults(cs []*components.Component, wf *report.FileResult) ([]report.FileResult, []report.ComponentInfo) {
 	var out []report.FileResult
+	var infos []report.ComponentInfo
 	byFile := map[string]int{}
 	for _, c := range cs {
-		for _, f := range append(c.Findings(), sast.AnalyzeComponent(c)...) {
+		fs := append(c.Findings(), sast.AnalyzeComponent(c)...)
+		info := report.ComponentInfo{
+			Ref: c.Label(), Type: c.Type, SHA: c.SHA, RefType: c.RefType.String(),
+			Trusted: c.Trusted, Visibility: c.Visibility.String(), Depth: c.Depth,
+			Origin: c.Origin(), Findings: len(fs),
+		}
+		if c.Err != nil {
+			info.Error = c.Err.Error()
+		}
+		infos = append(infos, info)
+		for _, f := range fs {
 			if f.File == wf.File {
 				wf.Findings = append(wf.Findings, f)
 				continue
@@ -149,20 +217,20 @@ func componentResults(cs []*components.Component, wf *report.FileResult) []repor
 			if !ok {
 				i = len(out)
 				byFile[f.File] = i
-				out = append(out, report.FileResult{File: f.File})
+				out = append(out, report.FileResult{File: f.File, Remote: true})
 			}
 			out[i].Findings = append(out[i].Findings, f)
 		}
 	}
-	return out
+	return out, infos
 }
 
-func summarize(cs []*components.Component, requests int64) report.ComponentSummary {
+func summarize(cs []report.ComponentInfo, requests int64) report.ComponentSummary {
 	s := report.ComponentSummary{ByType: map[string]int{}, Requests: requests}
 	for _, c := range cs {
 		s.Total++
-		if c.Err != nil {
-			s.Errors = append(s.Errors, fmt.Sprintf("%s: %v", c.Origin(), c.Err))
+		if c.Error != "" {
+			s.Errors = append(s.Errors, fmt.Sprintf("%s: %s", c.Origin, c.Error))
 			continue
 		}
 		s.ByType[c.Type]++

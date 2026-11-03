@@ -7,7 +7,7 @@ Ferramenta de linha de comando (CLI), escrita em Go, para detectar vulnerabilida
 
 Projeto do TCC II do Bacharelado em Sistemas de Informação do IFBA, Campus Vitória da Conquista.
 
-> **Status:** em desenvolvimento. Hoje a ferramenta analisa a configuração dos workflows com as cinco regras (R1 a R5) baixa o código das Actions referenciadas (e de suas dependências) pela API do GitHub e faz a análise estática desse código com AST (tree-sitter). A exportação em JSON/SARIF está no [plano de execução](docs/plano-de-execucao.md).
+> **Status:** em desenvolvimento. A ferramenta analisa a configuração dos workflows com as cinco regras (R1 a R5), baixa o código das Actions referenciadas (e de suas dependências) pela API do GitHub, faz a análise estática desse código com AST (tree-sitter) e exporta os resultados em JSON e SARIF. Os próximos passos estão no [plano de execução](docs/plano-de-execucao.md).
 
 ## Requisitos
 
@@ -44,9 +44,12 @@ atalaiascan analyze [flags] <workflow.yml | diretório>
 
 | Flag | Padrão | Descrição |
 |---|---|---|
-| `--depth N` | `1` | Níveis de dependências das Actions a analisar. `0` analisa só as Actions referenciadas pelo workflow; `1` também as Actions usadas por elas (composite e workflows reutilizáveis), e assim por diante |
+| `--depth N` | `1` | Níveis de dependências das Actions a analisar. `0` analisa só as Actions referenciadas pelo workflow; `1` também as Actions usadas por elas (composite e workflows reutilizáveis), e assim por diante. O padrão foi escolhido no [experimento de profundidade](docs/experimento-profundidade.md) |
 | `--no-fetch` | | Não consulta a API do GitHub: analisa apenas a configuração dos workflows |
 | `--cache-dir` | `~/.cache/atalaiascan` | Onde guardar o código baixado das Actions |
+| `-f`, `--format` | `terminal` | Formato da saída: `terminal`, `json` ou `sarif` |
+| `-o`, `--output` | saída padrão | Grava o relatório em um arquivo |
+| `--min-severity` | `baixa` | Omite achados abaixo da severidade (`baixa`, `media`, `alta`, `critica`); também vale para o código de saída |
 
 Sem token, a API do GitHub permite 60 requisições por hora. Para análises maiores, exporte um token (não precisa de nenhum escopo para repositórios públicos):
 
@@ -97,7 +100,26 @@ Cada achado mostra a severidade (Crítica, Alta, Média ou Baixa), a posição `
 | 1 | Foram encontrados problemas |
 | 2 | Erro de execução (arquivo inexistente, YAML inválido etc.) |
 
-Isso permite usar a ferramenta como etapa de um pipeline: ela falha o build quando há achados.
+Isso permite usar a ferramenta como etapa de um pipeline: ela falha o build quando há achados (acima de `--min-severity`).
+
+### Formatos de saída
+
+**JSON** (`-f json`): formato versionado (`schema_version`), pensado para consolidar resultados de vários repositórios. Contém:
+
+- `findings`: cada achado com `rule_id`, `severity` (`low`, `medium`, `high`, `critical`), `message`, `file`, `line`, `column`, `evidence` e `owasp`. Achados no código de Actions têm também `origin` (caminho de dependência), `entry` (o `uses:` do workflow que levou até ele) e `url` (link para a linha no GitHub);
+- `components`: cada Action analisada, com tipo, SHA, tipo de ref, fonte confiável, visibilidade, profundidade e erro, se houver;
+- `summary`: totais por severidade, por regra e por profundidade, requisições à API e duração.
+
+**SARIF 2.1.0** (`-f sarif`): validado contra o [schema oficial da OASIS](https://docs.oasis-open.org/sarif/sarif/v2.1.0/) nos testes. Achados no código de uma Action são localizados no `uses:` do workflow que a referencia (que é um arquivo do repositório) e trazem o arquivo da Action como localização relacionada. Exemplo para enviar ao GitHub Code Scanning:
+
+```yaml
+- run: ./bin/atalaiascan analyze -f sarif -o atalaiascan.sarif . || true
+  env:
+    GITHUB_TOKEN: ${{ github.token }}
+- uses: github/codeql-action/upload-sarif@v3  # fixe o SHA em uso real
+  with:
+    sarif_file: atalaiascan.sarif
+```
 
 ## Regras implementadas
 
@@ -141,8 +163,6 @@ Os detectores foram calibrados com Actions oficiais (`actions/checkout`, `setup-
 
 Limitações atuais: diretórios `node_modules/` das Actions não são baixados; `uses: ./caminho` dentro de Actions remotas não é seguido; passos em PowerShell não são analisados; o código empacotado (`dist/`) das Actions node inclui as bibliotecas `@actions/*`, que geram achados de severidade Baixa; comandos dentro de strings passadas a `exec` não são analisados como shell.
 
-Prevista: exportação em JSON/SARIF. Veja o [plano de execução](docs/plano-de-execucao.md).
-
 ## Testes
 
 ```bash
@@ -151,6 +171,18 @@ go test ./...
 ```
 
 Os workflows de exemplo, seguros e vulneráveis, ficam em [testdata/workflows/](testdata/workflows/) e são usados pelos testes.
+
+## Coleta e experimentos
+
+Os scripts em [scripts/](scripts/) usam `gh` (autenticado), `jq` e `curl`:
+
+```bash
+# Baixa os workflows de uma lista de repositórios, fixando o commit (manifest.csv)
+scripts/collect-workflows.sh scripts/samples/depth-sample.txt results/coleta
+
+# Roda o atalaiascan com --depth 0..3, cada um com cache vazio, e gera depth-table.csv
+GITHUB_TOKEN=$(gh auth token) scripts/depth-experiment.sh results/coleta 3
+```
 
 ## Estrutura do projeto
 
@@ -163,8 +195,9 @@ atalaiascan/
 │   ├── rules/           # módulo 2: Motor de Regras (R1 a R5)
 │   ├── components/      # módulo 3: verificação, busca e cache das Actions
 │   │   └── sast/        # módulo 3C: análise estática com tree-sitter
-│   └── report/          # módulo 4: relatório de terminal
-├── testdata/            # workflows e Actions de exemplo usados nos testes
+│   └── report/          # módulo 4: terminal, JSON e SARIF
+├── scripts/             # coleta de repositórios e experimento de profundidade
+├── testdata/            # workflows, Actions de exemplo e schema SARIF usados nos testes
 └── docs/                # plano de execução e memória do projeto
 ```
 
@@ -173,4 +206,5 @@ O fluxo é: **Parser YAML → Motor de Regras → Analisador de Componentes → 
 ## Documentação
 
 - [Plano de execução](docs/plano-de-execucao.md)
+- [Experimento de profundidade](docs/experimento-profundidade.md)
 - [Memória do projeto](docs/cicd-scanner-memoria.md)

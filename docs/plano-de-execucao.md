@@ -132,6 +132,6 @@ Correções, ajustes de resultados solicitados pela escrita e apoio à demonstra
 - [x] S2 R2, R3, R4
 - [x] S3 Componentes A/B + recursão por profundidade
 - [x] S4 SAST com AST
-- [ ] S5 Relatório + experimento de profundidade
+- [x] S5 Relatório + experimento de profundidade
 - [ ] S6 Endurecimento + v1.0
 - [ ] S7–8 Avaliação em repositórios reais

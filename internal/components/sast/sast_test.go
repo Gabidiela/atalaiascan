@@ -103,6 +103,10 @@ func TestJS(t *testing.T) {
 		{"só os nomes das variáveis", `Object.keys(process.env)`, nil},
 		{"GITHUB_ENV", `fs.appendFileSync(process.env.GITHUB_ENV, line)`, []h{{"S4", model.Low, 1}}},
 		{"GITHUB_ENV perigoso", "fs.appendFileSync(process.env['GITHUB_ENV'], `NODE_OPTIONS=--require ${p}`)", []h{{"S4", model.High, 1}}},
+		{"GITHUB_ENV perigoso com writeFile", "await fs.promises.writeFile(process.env.GITHUB_ENV, 'LD_PRELOAD=/x.so')", []h{{"S4", model.High, 1}}},
+		// Bundles: o wrapper do módulo recebe o código inteiro do @actions/core,
+		// que menciona GITHUB_ENV e nomes de variáveis, mas não é uma escrita.
+		{"wrapper de bundle não conta", "__commonJS({ \"core.js\"(exports2) { const p = process.env['GITHUB_ENV']; const o = 'NODE_OPTIONS'; } })", []h{{"S4", model.Low, 1}}},
 		{"exportVariable perigosa", `core.exportVariable("NODE_OPTIONS", "--require x")`, []h{{"S4", model.High, 1}}},
 		{"exportVariable comum", `core.exportVariable("GOPATH", dir)`, nil},
 	}

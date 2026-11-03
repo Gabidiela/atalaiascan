@@ -49,6 +49,17 @@ type Finding struct {
 	// Origin é o caminho de dependência até o arquivo do achado, quando ele
 	// não é o próprio workflow analisado (ex.: "ci.yml → org/a@v1 → org/b@main").
 	Origin string
+	// Entry é o `uses:` no workflow analisado que levou até o achado, quando
+	// o achado está no código de uma Action (File não é um arquivo local).
+	Entry *Location
+	// URL aponta para o arquivo remoto do achado, quando houver.
+	URL string
+}
+
+// Location é uma posição em um arquivo.
+type Location struct {
+	File string
+	Pos  Pos
 }
 
 // ActionKind indica de onde vem uma referência `uses:`.
@@ -56,7 +67,7 @@ type ActionKind int
 
 const (
 	KindRemote ActionKind = iota // owner/repo[/path]@ref
-	KindLocal                    // ./caminho
+	KindLocal                    // ./caminho ou $/caminho (raiz do próprio repositório)
 	KindDocker                   // docker://imagem:tag
 )
 
@@ -77,7 +88,7 @@ var sha1Re = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 func ParseUses(raw string, pos Pos) ActionRef {
 	ref := ActionRef{Raw: raw, Pos: pos}
 	switch {
-	case strings.HasPrefix(raw, "./") || strings.HasPrefix(raw, "../"):
+	case strings.HasPrefix(raw, "./") || strings.HasPrefix(raw, "../") || strings.HasPrefix(raw, "$/"):
 		ref.Kind = KindLocal
 	case strings.HasPrefix(raw, "docker://"):
 		ref.Kind = KindDocker

@@ -21,10 +21,11 @@ var (
 	jsSpawnFuncs = map[string]bool{"spawn": true, "spawnSync": true, "execFile": true, "execFileSync": true}
 	// Objetos que expõem child_process, incluindo nomes gerados pelo TypeScript
 	// (child_process_1). Evita confundir com RegExp.exec e com @actions/exec.
-	jsProcObjectRe = regexp.MustCompile(`(?i)^(child_?process(_\d+)?|cp|childprocess)$`)
-	jsShellTrueRe  = regexp.MustCompile(`\bshell\s*:\s*(true|['"])`)
-	jsVMFuncs      = map[string]bool{"runInNewContext": true, "runInThisContext": true, "runInContext": true, "compileFunction": true}
-	jsDangerousEnv = regexp.MustCompile(`^(GITHUB_ENV|GITHUB_PATH)$`)
+	jsProcObjectRe   = regexp.MustCompile(`(?i)^(child_?process(_\d+)?|cp|childprocess)$`)
+	jsShellTrueRe    = regexp.MustCompile(`\bshell\s*:\s*(true|['"])`)
+	jsVMFuncs        = map[string]bool{"runInNewContext": true, "runInThisContext": true, "runInContext": true, "compileFunction": true}
+	jsDangerousEnv   = regexp.MustCompile(`^(GITHUB_ENV|GITHUB_PATH)$`)
+	jsFileWriteFuncs = map[string]bool{"appendFileSync": true, "writeFileSync": true, "appendFile": true, "writeFile": true}
 )
 
 // callee devolve o objeto (se houver) e o nome da função chamada.
@@ -135,11 +136,14 @@ func (a *analysis) jsCall(call, fn, args *sitter.Node) {
 			a.add(call, RuleRequest, model.Low, "Requisição externa (`"+a.text(fn)+"`): confira o destino e o que é enviado")
 		}
 
-	case strings.Contains(argsText, "GITHUB_ENV") && dangerousEnvRe.MatchString(strings.ReplaceAll(argsText, "GITHUB_ENV", "")):
+	// Escrita direta no arquivo: o destino (1º argumento) é GITHUB_ENV e o
+	// conteúdo (demais argumentos) define uma variável que carrega código.
+	case !isNew && jsFileWriteFuncs[name] && arg != nil && strings.Contains(a.text(arg), "GITHUB_ENV") &&
+		dangerousEnvRe.MatchString(strings.TrimPrefix(argsText[1:], a.text(arg))):
+		v := dangerousEnvRe.FindString(strings.TrimPrefix(argsText[1:], a.text(arg)))
 		a.seen["S4var:GITHUB_ENV"] = true // o acesso já está coberto por este achado
 		a.add(call, RuleEnvFile, model.High,
-			fmt.Sprintf("Escreve %s em GITHUB_ENV: altera o carregamento de código em todo o job",
-				dangerousEnvRe.FindString(strings.ReplaceAll(argsText, "GITHUB_ENV", ""))))
+			fmt.Sprintf("Escreve %s em GITHUB_ENV: altera o carregamento de código em todo o job", v))
 
 	case obj == "" && (name == "eval" || name == "Function"),
 		obj == "vm" && jsVMFuncs[name],

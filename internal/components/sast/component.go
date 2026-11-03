@@ -65,16 +65,16 @@ type componentAnalysis struct {
 
 func (an *componentAnalysis) emit(rel string, hits []Hit, posOf func(Hit) model.Pos) {
 	for _, h := range hits {
-		an.out = append(an.out, model.Finding{
+		f := model.Finding{
 			RuleID:    h.RuleID,
 			Severity:  h.Severity,
 			Message:   h.Message,
-			File:      an.c.FileAt(rel),
 			Pos:       posOf(h),
 			Evidence:  h.Evidence,
 			Reference: reference(h.RuleID),
-			Origin:    an.c.Origin(),
-		})
+		}
+		an.c.Locate(&f, rel)
+		an.out = append(an.out, f)
 	}
 }
 
@@ -120,7 +120,7 @@ func (an *componentAnalysis) steps(metaFile string, steps []*parser.Step) {
 	wf := &parser.Workflow{File: an.c.FileAt(metaFile), Jobs: []*parser.Job{{ID: "steps", Steps: steps}}}
 	for _, r := range stepRules {
 		for _, f := range r.Check(wf) {
-			f.Origin = an.c.Origin()
+			an.c.Locate(&f, metaFile)
 			an.out = append(an.out, f)
 		}
 	}
@@ -270,7 +270,7 @@ func (an *componentAnalysis) dockerfile(rel string) {
 			for _, f := range rules.CheckPinned(an.c.FileAt(rel), model.ParseUses("docker://"+img, model.Pos{Line: start + 1, Col: col})) {
 				f.Message = "Imagem base do Dockerfile referenciada por tag em vez de digest (@sha256:...)"
 				f.Evidence = head
-				f.Origin = an.c.Origin()
+				an.c.Locate(&f, rel)
 				an.out = append(an.out, f)
 			}
 

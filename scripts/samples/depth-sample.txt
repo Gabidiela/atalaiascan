@@ -1,0 +1,18 @@
+# Amostra do experimento de profundidade (semana 5).
+# Critério: repositórios populares, ativos e de ecossistemas diferentes que
+# usam GitHub Actions. Não é a amostra da avaliação final (semanas 7-8).
+cli/cli
+docker/compose
+grafana/grafana
+hashicorp/terraform
+prometheus/prometheus
+home-assistant/core
+astral-sh/ruff
+denoland/deno
+nodejs/node
+python/cpython
+rust-lang/rust
+vercel/next.js
+facebook/react
+microsoft/vscode
+withastro/astro

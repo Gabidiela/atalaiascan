@@ -16,6 +16,7 @@ import (
 type FileResult struct {
 	File     string
 	Findings []model.Finding
+	Remote   bool // arquivo do código de uma Action, não do repositório analisado
 }
 
 var severityColor = map[model.Severity]*color.Color{
@@ -73,10 +74,10 @@ func Terminal(w io.Writer, results []FileResult) {
 		total += n
 	}
 	if total == 0 {
-		color.New(color.FgGreen, color.Bold).Fprintf(w, "\nNenhum problema encontrado em %d arquivo(s).\n", len(results))
+		color.New(color.FgGreen, color.Bold).Fprintf(w, "\nNenhum problema encontrado em %d workflow(s).\n", analyzedFiles(results))
 		return
 	}
-	bold.Fprintf(w, "\n%d problema(s) em %d arquivo(s): ", total, len(results))
+	bold.Fprintf(w, "\n%d problema(s) em %d workflow(s) analisado(s): ", total, analyzedFiles(results))
 	for _, s := range []model.Severity{model.Critical, model.High, model.Medium, model.Low} {
 		if counts[s] > 0 {
 			severityColor[s].Fprintf(w, "%d %s ", counts[s], s)
