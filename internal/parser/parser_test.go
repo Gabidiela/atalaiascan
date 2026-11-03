@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"github.com/Gabidiela/atalaiascan/internal/model"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,10 +46,11 @@ func TestParseVulnerable(t *testing.T) {
 	}
 }
 
-func TestActionsDedupAndSkipLocal(t *testing.T) {
+func TestActionsDedupIncludesLocal(t *testing.T) {
 	wf := load(t, "safe.yml")
 	got := wf.Actions()
-	if len(got) != 2 { // checkout e a imagem docker; a local é ignorada
+	// checkout, a Action local e a imagem docker, na ordem do arquivo.
+	if len(got) != 3 || got[1].Kind != model.KindLocal || got[1].Raw != "./local-action" {
 		t.Fatalf("actions = %+v", got)
 	}
 }

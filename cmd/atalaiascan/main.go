@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/signal"
@@ -28,22 +29,32 @@ const (
 )
 
 func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run executa a CLI com os argumentos dados e devolve o código de saída.
+func run(args []string, stdout, stderr io.Writer) int {
 	root := &cobra.Command{
 		Use:           "atalaiascan",
 		Short:         "Analisador de segurança para pipelines do GitHub Actions",
+		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
 	root.AddCommand(analyzeCmd())
+	root.SetArgs(args)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
 
 	if err := root.Execute(); err != nil {
 		var ee *exitCodeError
 		if errors.As(err, &ee) {
-			os.Exit(ee.code)
+			return ee.code
 		}
-		fmt.Fprintln(os.Stderr, "erro:", err)
-		os.Exit(exitError)
+		fmt.Fprintln(stderr, "erro:", err)
+		return exitError
 	}
+	return 0
 }
 
 // exitCodeError carrega um código de saída sem mensagem adicional.
@@ -62,6 +73,7 @@ func analyzeCmd() *cobra.Command {
 		format      string
 		output      string
 		minSeverity string
+		apiURL      string
 	)
 	cmd := &cobra.Command{
 		Use:   "analyze <workflow.yml | diretório>",
@@ -93,13 +105,16 @@ func analyzeCmd() *cobra.Command {
 			var client *components.Client
 			if !noFetch {
 				client = components.NewClient(os.Getenv("GITHUB_TOKEN"))
+				client.BaseURL = apiURL
 				resolver = components.NewResolver(&components.Fetcher{
 					Client: client, Dir: cacheDir, RefTTL: 24 * time.Hour,
 				}, depth)
 			}
 
-			var results []report.FileResult
-			var comps []report.ComponentInfo
+			// Módulos 1 e 2 em todos os workflows; depois o módulo 3 de uma vez,
+			// para que Actions comuns sejam buscadas uma única vez e em paralelo.
+			var wfResults []report.FileResult
+			var roots []components.Root
 			failed := false
 			for _, f := range files {
 				wf, err := parser.ParseFile(f)
@@ -109,15 +124,23 @@ func analyzeCmd() *cobra.Command {
 					continue
 				}
 				res := rules.Run(wf, rules.Default())
-				fr := report.FileResult{File: f, Findings: res.Findings}
-				var deps []report.FileResult
-				if resolver != nil {
-					cs := resolver.Resolve(ctx, f, res.Actions)
-					var infos []report.ComponentInfo
-					deps, infos = componentResults(cs, &fr)
-					comps = append(comps, infos...)
+				wfResults = append(wfResults, report.FileResult{File: f, Findings: res.Findings})
+				roots = append(roots, components.Root{File: f, RepoDir: repoRoot(f), Refs: res.Actions})
+			}
+			var byRoot map[string][]*components.Component
+			if resolver != nil {
+				byRoot = map[string][]*components.Component{}
+				for _, c := range resolver.ResolveAll(ctx, roots) {
+					byRoot[c.Chain[0]] = append(byRoot[c.Chain[0]], c)
 				}
-				results = append(results, fr)
+			}
+			var results []report.FileResult
+			var comps []report.ComponentInfo
+			for i := range wfResults {
+				fr := &wfResults[i]
+				deps, infos := componentResults(byRoot[fr.File], fr)
+				comps = append(comps, infos...)
+				results = append(results, *fr)
 				results = append(results, deps...)
 			}
 			if ctx.Err() != nil {
@@ -185,6 +208,8 @@ func analyzeCmd() *cobra.Command {
 		"diretório do cache das Actions baixadas")
 	cmd.Flags().StringVarP(&format, "format", "f", "terminal", "formato da saída: terminal, json ou sarif")
 	cmd.Flags().StringVarP(&output, "output", "o", "", "grava o relatório neste arquivo em vez da saída padrão")
+	cmd.Flags().StringVar(&apiURL, "api-url", "https://api.github.com",
+		"URL da API do GitHub (ex.: https://github.empresa.com/api/v3 no GitHub Enterprise Server)")
 	cmd.Flags().StringVar(&minSeverity, "min-severity", "baixa",
 		"omite achados abaixo desta severidade (baixa, media, alta, critica); também vale para o código de saída")
 	return cmd
@@ -265,6 +290,31 @@ func collectFiles(target string) ([]string, error) {
 	})
 	sort.Strings(files)
 	return files, err
+}
+
+// repoRoot devolve a raiz do repositório de um workflow: o diretório mais
+// próximo, acima do arquivo, que contém `.github`. Vazio se não houver.
+func repoRoot(file string) string {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return ""
+	}
+	for dir := filepath.Dir(abs); ; dir = filepath.Dir(dir) {
+		if isDir(filepath.Join(dir, ".github")) {
+			if rel, err := filepath.Rel(mustGetwd(), dir); err == nil && !strings.HasPrefix(rel, "..") {
+				return rel // caminho relativo, como os demais arquivos do relatório
+			}
+			return dir
+		}
+		if filepath.Dir(dir) == dir {
+			return ""
+		}
+	}
+}
+
+func mustGetwd() string {
+	wd, _ := os.Getwd()
+	return wd
 }
 
 func isDir(p string) bool {

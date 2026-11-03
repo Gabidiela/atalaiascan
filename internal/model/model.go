@@ -66,9 +66,10 @@ type Location struct {
 type ActionKind int
 
 const (
-	KindRemote ActionKind = iota // owner/repo[/path]@ref
-	KindLocal                    // ./caminho ou $/caminho (raiz do próprio repositório)
-	KindDocker                   // docker://imagem:tag
+	KindRemote  ActionKind = iota // owner/repo[/path]@ref
+	KindLocal                     // ./caminho ou $/caminho (raiz do próprio repositório)
+	KindDocker                    // docker://imagem:tag
+	KindDynamic                   // contém ${{ }}: só se sabe o valor na execução
 )
 
 // ActionRef é uma referência `uses:` de um step ou de um job (workflow reutilizável).
@@ -88,6 +89,8 @@ var sha1Re = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 func ParseUses(raw string, pos Pos) ActionRef {
 	ref := ActionRef{Raw: raw, Pos: pos}
 	switch {
+	case strings.Contains(raw, "${{"):
+		ref.Kind = KindDynamic
 	case strings.HasPrefix(raw, "./") || strings.HasPrefix(raw, "../") || strings.HasPrefix(raw, "$/"):
 		ref.Kind = KindLocal
 	case strings.HasPrefix(raw, "docker://"):

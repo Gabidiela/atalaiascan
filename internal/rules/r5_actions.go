@@ -46,6 +46,9 @@ func CheckPinned(file string, ref model.ActionRef) []model.Finding {
 		Reference: "CICD-SEC-3",
 	}
 	switch {
+	case ref.Kind == model.KindDynamic:
+		f.Severity = model.Low
+		f.Message = "Referência montada com expressão `${{ }}`: a Action executada só é conhecida em tempo de execução e não pôde ser verificada"
 	case ref.Kind == model.KindDocker:
 		f.Severity = model.Medium
 		f.Message = "Imagem Docker referenciada por tag em vez de digest (@sha256:...)"

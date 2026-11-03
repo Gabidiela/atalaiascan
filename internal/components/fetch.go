@@ -14,6 +14,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -32,6 +33,33 @@ type Fetcher struct {
 	// failed guarda, durante a execução, os downloads que falharam (ex.:
 	// repositório grande demais), para não repeti-los a cada referência.
 	failed map[string]error
+	mu     sync.Mutex
+	locks  sync.Map // chave -> *sync.Mutex: uma busca por vez para o mesmo recurso
+}
+
+// lock serializa o trabalho sobre a mesma chave (ex.: o mesmo repo@sha
+// pedido por duas Actions em paralelo) e devolve a função de liberação.
+func (f *Fetcher) lock(key string) func() {
+	m, _ := f.locks.LoadOrStore(key, &sync.Mutex{})
+	mu := m.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+func (f *Fetcher) failure(key string) (error, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	err, ok := f.failed[key]
+	return err, ok
+}
+
+func (f *Fetcher) setFailure(key string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failed == nil {
+		f.failed = map[string]error{}
+	}
+	f.failed[key] = err
 }
 
 // DefaultCacheDir devolve o diretório de cache padrão do usuário.
@@ -60,6 +88,7 @@ func (f *Fetcher) Resolve(ctx context.Context, owner, repo, ref string) (string,
 		return strings.ToLower(ref), RefSHA, nil
 	}
 	file := f.refFile(owner, repo, ref)
+	defer f.lock("ref:" + file)()
 	if data, err := os.ReadFile(file); err == nil {
 		var e refEntry
 		if json.Unmarshal(data, &e) == nil && time.Since(e.Fetched) < f.RefTTL {
@@ -84,17 +113,18 @@ func (f *Fetcher) Source(ctx context.Context, owner, repo, sha string) (string, 
 		return dir, nil
 	}
 	key := strings.ToLower(owner+"/"+repo) + "@" + sha
-	if err, ok := f.failed[key]; ok {
+	defer f.lock("src:" + key)()
+	if isDir(dir) { // baixado por outra Action enquanto esperávamos
+		return dir, nil
+	}
+	if err, ok := f.failure(key); ok {
 		return "", err
 	}
 	dir, err := f.download(ctx, owner, repo, sha, dir)
 	if err != nil {
 		var rl *RateLimitError
 		if !errors.As(err, &rl) && !errors.Is(err, context.Canceled) {
-			if f.failed == nil {
-				f.failed = map[string]error{}
-			}
-			f.failed[key] = err
+			f.setFailure(key, err)
 		}
 		return "", err
 	}
@@ -111,6 +141,7 @@ func (f *Fetcher) File(ctx context.Context, owner, repo, sha, rel string) (strin
 		return "", fmt.Errorf("caminho inválido: %s", rel)
 	}
 	target := filepath.Join(root, filepath.FromSlash(clean))
+	defer f.lock("file:" + target)()
 	if _, err := os.Stat(target); err == nil {
 		return root, nil
 	}

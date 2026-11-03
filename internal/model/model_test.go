@@ -19,6 +19,8 @@ func TestParseUses(t *testing.T) {
 		{"org/repo", KindRemote, "org", "repo", "", "", false},
 		{"./local", KindLocal, "", "", "", "", true},
 		{"$/.github/workflows/build.yml", KindLocal, "", "", "", "", true},
+		{"${{ matrix.action }}", KindDynamic, "", "", "", "", false},
+		{"org/${{ inputs.name }}@v1", KindDynamic, "", "", "", "", false},
 		{"docker://alpine:3.19", KindDocker, "", "alpine", "", "3.19", false},
 		{"docker://ghcr.io/o/i:1@sha256:abc", KindDocker, "", "ghcr.io/o/i:1", "", "sha256:abc", true},
 		{"docker://localhost:5000/img", KindDocker, "", "localhost:5000/img", "", "", false},

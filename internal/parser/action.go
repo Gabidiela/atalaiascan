@@ -70,12 +70,12 @@ func ParseAction(file string, data []byte) (*Action, error) {
 }
 
 // Actions devolve as referências `uses:` dos passos de uma Action composite,
-// sem duplicatas e sem as locais.
+// incluindo as locais, sem duplicatas.
 func (a *Action) Actions() []model.ActionRef {
 	seen := map[string]bool{}
 	var out []model.ActionRef
 	for _, s := range a.Steps {
-		if s.Uses == nil || s.Uses.Kind == model.KindLocal || seen[s.Uses.Raw] {
+		if s.Uses == nil || seen[s.Uses.Raw] {
 			continue
 		}
 		seen[s.Uses.Raw] = true

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/Gabidiela/atalaiascan/internal/model"
 	"github.com/Gabidiela/atalaiascan/internal/parser"
@@ -44,6 +46,10 @@ type Component struct {
 	Workflow *parser.Workflow // preenchido para workflows reutilizáveis
 	Deps     []model.ActionRef
 
+	// Local indica uma Action do próprio repositório analisado (uses: ./x):
+	// Dir é a raiz do repositório e os arquivos são reportados pelo caminho local.
+	Local bool
+
 	Err error // erro ao verificar ou obter o código
 }
 
@@ -61,6 +67,9 @@ func (c *Component) File() string { return c.FileAt(c.MetaFile) }
 // FileAt identifica nos relatórios um arquivo do repositório do componente
 // (rel é relativo à raiz do repositório).
 func (c *Component) FileAt(rel string) string {
+	if c.Local {
+		return filepath.Join(c.Dir, filepath.FromSlash(rel))
+	}
 	short := c.SHA
 	if len(short) > 7 {
 		short = short[:7]
@@ -74,6 +83,9 @@ func (c *Component) FileAt(rel string) string {
 func (c *Component) Locate(f *model.Finding, rel string) {
 	f.File = c.FileAt(rel)
 	f.Origin = c.Origin()
+	if c.Local {
+		return // arquivo do próprio repositório: a localização já é direta
+	}
 	entry := c.Entry
 	f.Entry = &entry
 	if c.SHA != "" {
@@ -90,65 +102,164 @@ func (c *Component) Locate(f *model.Finding, rel string) {
 type Resolver struct {
 	Fetcher *Fetcher
 	Depth   int
+	Workers int // Actions verificadas e baixadas em paralelo
 
-	seen    map[string]bool // chave owner/repo/path@sha ou @ref
-	stopErr error           // erro que interrompe novas buscas (rate limit)
+	seen    map[string]bool // refs como escritas (owner/repo/path@ref), já enfileiradas
+	commits map[string]bool // componentes consolidados (owner/repo/path@sha)
+	mu      sync.Mutex
+	stopErr error // erro que interrompe novas buscas (rate limit)
 }
 
 // NewResolver cria um Resolver.
 func NewResolver(f *Fetcher, depth int) *Resolver {
-	return &Resolver{Fetcher: f, Depth: depth, seen: map[string]bool{}}
+	return &Resolver{Fetcher: f, Depth: depth, Workers: 8, seen: map[string]bool{}, commits: map[string]bool{}}
 }
 
-// Resolve analisa as Actions referenciadas pelo workflow file e, em largura,
-// suas dependências. Devolve apenas os componentes ainda não vistos.
-func (r *Resolver) Resolve(ctx context.Context, file string, refs []model.ActionRef) []*Component {
-	type item struct {
-		ref    model.ActionRef
-		chain  []string
-		parent string
-		entry  model.Location
-		depth  int
+// Root é um workflow analisado e as Actions que ele referencia.
+type Root struct {
+	File string
+	// RepoDir é a raiz do repositório do workflow, usada para as Actions
+	// locais (uses: ./x); vazio se desconhecida.
+	RepoDir string
+	Refs    []model.ActionRef
+}
+
+type item struct {
+	ref     model.ActionRef
+	chain   []string
+	parent  string
+	entry   model.Location
+	depth   int
+	repoDir string // raiz para resolver refs locais; vazio fora do repositório analisado
+}
+
+func (it item) key() string {
+	if it.ref.Kind == model.KindLocal {
+		return "local:" + it.repoDir + ":" + localPath(it.ref.Raw)
 	}
-	queue := make([]item, 0, len(refs))
-	for _, a := range refs {
-		queue = append(queue, item{a, []string{file}, file, model.Location{File: file, Pos: a.Pos}, 0})
+	return strings.ToLower(it.ref.Slug()+"/"+it.ref.Path) + "@" + it.ref.Ref
+}
+
+// Resolve analisa as Actions referenciadas por um único workflow.
+func (r *Resolver) Resolve(ctx context.Context, file string, refs []model.ActionRef) []*Component {
+	return r.ResolveAll(ctx, []Root{{File: file, Refs: refs}})
+}
+
+// ResolveAll analisa, em largura, as Actions referenciadas pelos workflows e
+// suas dependências. Cada nível é verificado e baixado em paralelo; a ordem
+// do resultado segue a ordem das referências. Devolve apenas os componentes
+// ainda não vistos por este Resolver.
+func (r *Resolver) ResolveAll(ctx context.Context, roots []Root) []*Component {
+	var level []item
+	for _, root := range roots {
+		for _, a := range root.Refs {
+			level = append(level, item{a, []string{root.File}, root.File,
+				model.Location{File: root.File, Pos: a.Pos}, 0, root.RepoDir})
+		}
 	}
 
 	var out []*Component
-	for len(queue) > 0 {
-		it := queue[0]
-		queue = queue[1:]
-		if it.ref.Kind == model.KindLocal {
-			continue
-		}
-		// Primeiro filtro pelo ref como escrito, antes de gastar requisições.
-		rawKey := strings.ToLower(it.ref.Slug()+"/"+it.ref.Path) + "@" + it.ref.Ref
-		if r.seen[rawKey] {
-			continue
-		}
-		r.seen[rawKey] = true
-
-		c := &Component{Ref: it.ref, Chain: it.chain, ParentFile: it.parent, Entry: it.entry, Depth: it.depth, Trusted: IsTrusted(it.ref)}
-		r.analyze(ctx, c)
-		if c.SHA != "" {
-			// Refs diferentes (tag e SHA) que levam ao mesmo commit.
-			// Para refs por SHA completo, key == rawKey (já marcada acima).
-			key := strings.ToLower(it.ref.Slug()+"/"+it.ref.Path) + "@" + c.SHA
-			if key != rawKey && r.seen[key] {
+	for len(level) > 0 && ctx.Err() == nil {
+		// 1. Filtra pelo ref como escrito, antes de gastar requisições.
+		var todo []item
+		for _, it := range level {
+			if it.ref.Kind == model.KindDynamic {
+				continue // valor só conhecido na execução (já reportado pela R5)
+			}
+			if it.ref.Kind == model.KindLocal && (it.repoDir == "" || IsWorkflow(model.ActionRef{Path: localPath(it.ref.Raw)})) {
+				// Fora do repositório analisado não há como resolver; workflows
+				// locais já são analisados como workflows.
 				continue
 			}
-			r.seen[key] = true
-		}
-		out = append(out, c)
-
-		if it.depth < r.Depth {
-			for _, d := range c.Deps {
-				queue = append(queue, item{d, append(append([]string{}, it.chain...), c.Label()), c.File(), it.entry, it.depth + 1})
+			if k := it.key(); !r.seen[k] {
+				r.seen[k] = true
+				todo = append(todo, it)
 			}
 		}
+
+		// 2. Verifica e baixa em paralelo.
+		cs := make([]*Component, len(todo))
+		sem := make(chan struct{}, max(r.Workers, 1))
+		var wg sync.WaitGroup
+		for i, it := range todo {
+			cs[i] = &Component{Ref: it.ref, Chain: it.chain, ParentFile: it.parent, Entry: it.entry,
+				Depth: it.depth, Trusted: IsTrusted(it.ref)}
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(c *Component, repoDir string) {
+				defer func() { <-sem; wg.Done() }()
+				if c.Ref.Kind == model.KindLocal {
+					r.analyzeLocal(c, repoDir)
+				} else {
+					r.analyze(ctx, c)
+				}
+			}(cs[i], it.repoDir)
+		}
+		wg.Wait()
+
+		// 3. Consolida na ordem original e monta o próximo nível.
+		var next []item
+		for i, c := range cs {
+			it := todo[i]
+			if c.SHA != "" && !c.Local {
+				// Refs diferentes (tag e SHA) que levam ao mesmo commit: fica a primeira.
+				key := strings.ToLower(it.ref.Slug()+"/"+it.ref.Path) + "@" + c.SHA
+				if r.commits[key] {
+					continue
+				}
+				r.commits[key] = true
+			}
+			out = append(out, c)
+
+			if it.depth < r.Depth {
+				// Dependências de uma Action local continuam no repositório
+				// analisado; as de uma Action remota, não.
+				depRepo := ""
+				if c.Local {
+					depRepo = it.repoDir
+				}
+				for _, d := range c.Deps {
+					next = append(next, item{d, append(append([]string{}, it.chain...), c.Label()), c.File(),
+						it.entry, it.depth + 1, depRepo})
+				}
+			}
+		}
+		level = next
 	}
 	return out
+}
+
+// localPath normaliza uma referência local (./x, $/x) para um caminho
+// relativo à raiz do repositório.
+func localPath(raw string) string {
+	p := strings.TrimPrefix(strings.TrimPrefix(raw, "$/"), "./")
+	return path.Clean(p)
+}
+
+// analyzeLocal lê uma Action do próprio repositório analisado.
+func (r *Resolver) analyzeLocal(c *Component, repoDir string) {
+	c.Local, c.Dir, c.RefType, c.Visibility = true, repoDir, RefLocal, VisLocal
+	rel := localPath(c.Ref.Raw)
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		c.Err = fmt.Errorf("caminho fora do repositório: %s", c.Ref.Raw)
+		return
+	}
+	c.Ref.Path = rel
+	r.readAction(c)
+}
+
+func (r *Resolver) stopped() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stopErr
+}
+
+func (r *Resolver) stop(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopErr == nil {
+		r.stopErr = err
+	}
 }
 
 // analyze preenche c com a verificação (A) e o código obtido (B).
@@ -162,8 +273,8 @@ func (r *Resolver) analyze(ctx context.Context, c *Component) {
 		c.Err = errors.New("sem @ref: não há versão a buscar")
 		return
 	}
-	if r.stopErr != nil {
-		c.Err = r.stopErr
+	if err := r.stopped(); err != nil {
+		c.Err = err
 		return
 	}
 
@@ -180,7 +291,7 @@ func (r *Resolver) analyze(ctx context.Context, c *Component) {
 	var rl *RateLimitError
 	switch {
 	case errors.As(err, &rl):
-		r.stopErr = err
+		r.stop(err)
 		c.Err = err
 		return
 	case errors.Is(err, ErrNotFound):
@@ -203,7 +314,12 @@ func (r *Resolver) analyze(ctx context.Context, c *Component) {
 		c.Type, c.Workflow, c.Deps = TypeWorkflow, wf, wf.Actions()
 		return
 	}
+	r.readAction(c)
+}
 
+// readAction lê o action.yml do componente (em c.Dir/c.Ref.Path) e define
+// o tipo e as dependências.
+func (r *Resolver) readAction(c *Component) {
 	for _, name := range []string{"action.yml", "action.yaml"} {
 		rel := joinPath(c.Ref.Path, name)
 		if _, err := os.Stat(filepath.Join(c.Dir, filepath.FromSlash(rel))); err == nil {

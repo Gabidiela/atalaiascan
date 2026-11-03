@@ -22,6 +22,7 @@ const (
 	RefBranch                  // branch: muda a cada commit
 	RefDigest                  // digest de imagem Docker (sha256:...): imutável
 	RefImageTag                // tag de imagem Docker: mutável
+	RefLocal                   // Action do próprio repositório: versionada com ele
 )
 
 func (t RefType) String() string {
@@ -40,12 +41,14 @@ func (t RefType) String() string {
 		return "digest"
 	case RefImageTag:
 		return "tag-imagem"
+	case RefLocal:
+		return "local"
 	}
 	return "desconhecido"
 }
 
 // Immutable informa se o tipo de ref garante sempre o mesmo código.
-func (t RefType) Immutable() bool { return t == RefSHA || t == RefDigest }
+func (t RefType) Immutable() bool { return t == RefSHA || t == RefDigest || t == RefLocal }
 
 var (
 	fullSHARe  = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
@@ -91,6 +94,7 @@ const (
 	VisUnknown      Visibility = iota // não consultado
 	VisPublic                         // código obtido
 	VisInaccessible                   // 404: privado, removido ou renomeado
+	VisLocal                          // no próprio repositório analisado
 )
 
 func (v Visibility) String() string {
@@ -99,6 +103,8 @@ func (v Visibility) String() string {
 		return "pública"
 	case VisInaccessible:
 		return "inacessível"
+	case VisLocal:
+		return "local"
 	}
 	return "desconhecida"
 }

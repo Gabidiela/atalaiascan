@@ -201,12 +201,12 @@ func parseStep(n *yaml.Node) *Step {
 }
 
 // Actions devolve todas as referências `uses:` do workflow (steps e workflows
-// reutilizáveis), sem duplicatas, na ordem em que aparecem.
+// reutilizáveis), incluindo as locais, sem duplicatas, na ordem em que aparecem.
 func (w *Workflow) Actions() []model.ActionRef {
 	seen := map[string]bool{}
 	var out []model.ActionRef
 	add := func(r *model.ActionRef) {
-		if r == nil || r.Kind == model.KindLocal || seen[r.Raw] {
+		if r == nil || seen[r.Raw] {
 			return
 		}
 		seen[r.Raw] = true

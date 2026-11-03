@@ -47,6 +47,7 @@ atalaiascan analyze [flags] <workflow.yml | diretório>
 | `--depth N` | `1` | Níveis de dependências das Actions a analisar. `0` analisa só as Actions referenciadas pelo workflow; `1` também as Actions usadas por elas (composite e workflows reutilizáveis), e assim por diante. O padrão foi escolhido no [experimento de profundidade](docs/experimento-profundidade.md) |
 | `--no-fetch` | | Não consulta a API do GitHub: analisa apenas a configuração dos workflows |
 | `--cache-dir` | `~/.cache/atalaiascan` | Onde guardar o código baixado das Actions |
+| `--api-url` | `https://api.github.com` | URL da API do GitHub (ex.: `https://github.empresa.com/api/v3` no GitHub Enterprise Server) |
 | `-f`, `--format` | `terminal` | Formato da saída: `terminal`, `json` ou `sarif` |
 | `-o`, `--output` | saída padrão | Grava o relatório em um arquivo |
 | `--min-severity` | `baixa` | Omite achados abaixo da severidade (`baixa`, `media`, `alta`, `critica`); também vale para o código de saída |
@@ -133,7 +134,9 @@ Isso permite usar a ferramenta como etapa de um pipeline: ela falha o build quan
 
 ### Analisador de Componentes
 
-Para cada Action referenciada, a ferramenta resolve o `@ref` (SHA, SHA abreviado, tag ou branch), verifica se a fonte é confiável (`actions/` e `github/`) e baixa o código do commit correspondente. Em Actions composite, Actions Docker e workflows reutilizáveis, as dependências são analisadas até a profundidade de `--depth`, com deduplicação por commit e proteção contra ciclos.
+Para cada Action referenciada, a ferramenta resolve o `@ref` (SHA, SHA abreviado, tag ou branch), verifica se a fonte é confiável (`actions/` e `github/`) e baixa o código do commit correspondente (até 8 Actions em paralelo). Em Actions composite, Actions Docker e workflows reutilizáveis, as dependências são analisadas até a profundidade de `--depth`, com deduplicação por commit e proteção contra ciclos. Workflows reutilizáveis são baixados como arquivo único, sem o repositório inteiro.
+
+**Actions locais** (`uses: ./.github/actions/x` ou `uses: $/...`) são lidas do próprio repositório analisado e passam pela mesma análise das remotas, inclusive as Actions remotas que elas usam; os achados apontam para o arquivo local. Referências com expressões (`uses: ${{ matrix.action }}`) não podem ser resolvidas estaticamente e são reportadas pela R5 com severidade Baixa.
 
 | Regra | O que verifica | Referência OWASP |
 |---|---|---|
@@ -161,7 +164,7 @@ O código é analisado sobre a AST gerada pelo [tree-sitter](https://tree-sitter
 
 Os detectores foram calibrados com Actions oficiais (`actions/checkout`, `setup-go`, `upload-artifact`, `github-script`, `labeler`, `upload-pages-artifact`): nelas não há achados de SAST acima de Baixa. As fixtures de Actions maliciosas simuladas ficam em [testdata/actions/](testdata/actions/).
 
-Limitações atuais: diretórios `node_modules/` das Actions não são baixados; `uses: ./caminho` dentro de Actions remotas não é seguido; passos em PowerShell não são analisados; o código empacotado (`dist/`) das Actions node inclui as bibliotecas `@actions/*`, que geram achados de severidade Baixa; comandos dentro de strings passadas a `exec` não são analisados como shell.
+Limitações atuais: diretórios `node_modules/` das Actions não são baixados; `uses: ./caminho` dentro de Actions **remotas** não é seguido (é relativo ao repositório de quem chama a Action), nem Actions locais em diretórios criados durante a execução (ex.: `./pr/.github/actions/x` após um checkout com `path: pr`); passos em PowerShell não são analisados; o código empacotado (`dist/`) das Actions node inclui as bibliotecas `@actions/*`, que geram achados de severidade Baixa; comandos dentro de strings passadas a `exec` não são analisados como shell.
 
 ## Testes
 
@@ -170,7 +173,9 @@ go vet ./...
 go test ./...
 ```
 
-Os workflows de exemplo, seguros e vulneráveis, ficam em [testdata/workflows/](testdata/workflows/) e são usados pelos testes.
+Os workflows de exemplo, seguros e vulneráveis, ficam em [testdata/workflows/](testdata/workflows/) e são usados pelos testes. Os testes de integração ([cmd/atalaiascan/main_test.go](cmd/atalaiascan/main_test.go)) executam a CLI inteira sobre um repositório em disco, com a API do GitHub simulada ([internal/testutil/fakegh](internal/testutil/fakegh/)).
+
+O [CI do projeto](.github/workflows/ci.yml) roda os testes com `-race` e analisa o próprio repositório com o atalaiascan (com as Actions fixadas por SHA).
 
 ## Coleta e experimentos
 

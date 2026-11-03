@@ -15,109 +15,10 @@ import (
 	"time"
 
 	"github.com/Gabidiela/atalaiascan/internal/model"
+	"github.com/Gabidiela/atalaiascan/internal/testutil/fakegh"
 )
 
-// fakeRepo é um repositório simulado: refs (tag ou branch) apontam para
-// commits, e cada commit tem um conjunto de arquivos.
-type fakeRepo struct {
-	tags     map[string]string            // tag -> sha
-	branches map[string]string            // branch -> sha
-	files    map[string]map[string]string // sha -> caminho -> conteúdo
-}
-
-type fakeGitHub struct {
-	repos       map[string]*fakeRepo // "owner/repo"
-	rateLimited bool
-	tarballs    int // downloads do repositório inteiro
-}
-
-func sha(c byte) string { return strings.Repeat(string(c), 40) }
-
-func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if g.rateLimited {
-		w.Header().Set("X-RateLimit-Remaining", "0")
-		w.Header().Set("X-RateLimit-Reset", "1900000000")
-		w.WriteHeader(http.StatusForbidden)
-		return
-	}
-	// /repos/{owner}/{repo}/{op}/{resto...}
-	parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/repos/"), "/", 4)
-	if len(parts) < 4 {
-		http.NotFound(w, r)
-		return
-	}
-	repo := g.repos[parts[0]+"/"+parts[1]]
-	if repo == nil {
-		http.NotFound(w, r)
-		return
-	}
-	op, rest := parts[2], parts[3]
-	switch {
-	case op == "commits":
-		s := repo.tags[rest]
-		if s == "" {
-			s = repo.branches[rest]
-		}
-		if s == "" {
-			for c := range repo.files {
-				if strings.HasPrefix(c, rest) {
-					s = c
-				}
-			}
-		}
-		if s == "" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Write([]byte(s))
-	case op == "git" && strings.HasPrefix(rest, "ref/tags/"):
-		if _, ok := repo.tags[strings.TrimPrefix(rest, "ref/tags/")]; !ok {
-			http.NotFound(w, r)
-			return
-		}
-		w.Write([]byte(`{}`))
-	case op == "contents":
-		content, ok := repo.files[r.URL.Query().Get("ref")][rest]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		w.Write([]byte(content))
-	case op == "tarball":
-		g.tarballs++
-		files, ok := repo.files[rest]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		w.Write(tarGz(map[string]string(prefixed(parts[0]+"-"+parts[1]+"-"+rest[:7], files))))
-	default:
-		http.NotFound(w, r)
-	}
-}
-
-func prefixed(root string, files map[string]string) map[string]string {
-	out := map[string]string{}
-	for p, c := range files {
-		out[root+"/"+p] = c
-	}
-	return out
-}
-
-func tarGz(files map[string]string) []byte {
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-	for name, content := range files {
-		tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(content)), Typeflag: tar.TypeReg})
-		tw.Write([]byte(content))
-	}
-	tw.Close()
-	gz.Close()
-	return buf.Bytes()
-}
-
-func newTestResolver(t *testing.T, g *fakeGitHub, depth int) (*Resolver, *Client) {
+func newTestResolver(t *testing.T, g *fakegh.GitHub, depth int) (*Resolver, *Client) {
 	t.Helper()
 	srv := httptest.NewServer(g)
 	t.Cleanup(srv.Close)
@@ -131,11 +32,11 @@ func uses(raw string) model.ActionRef { return model.ParseUses(raw, model.Pos{Li
 
 // Cenário: org/a@v1 é composite e usa org/b@main e uma imagem Docker por tag;
 // org/b é composite e usa org/a@v1 de volta (ciclo).
-func cycleGitHub() *fakeGitHub {
-	return &fakeGitHub{repos: map[string]*fakeRepo{
+func cycleGitHub() *fakegh.GitHub {
+	return &fakegh.GitHub{Repos: map[string]*fakegh.Repo{
 		"org/a": {
-			tags: map[string]string{"v1": sha('a')},
-			files: map[string]map[string]string{sha('a'): {
+			Tags: map[string]string{"v1": fakegh.SHA('a')},
+			Files: map[string]map[string]string{fakegh.SHA('a'): {
 				"action.yml": `
 name: A
 runs:
@@ -149,8 +50,8 @@ runs:
 			}},
 		},
 		"org/b": {
-			branches: map[string]string{"main": sha('b')},
-			files: map[string]map[string]string{sha('b'): {
+			Branches: map[string]string{"main": fakegh.SHA('b')},
+			Files: map[string]map[string]string{fakegh.SHA('b'): {
 				"action.yaml": `
 runs:
   using: composite
@@ -160,8 +61,8 @@ runs:
 			}},
 		},
 		"org/node": {
-			tags: map[string]string{"v2": sha('c')},
-			files: map[string]map[string]string{sha('c'): {
+			Tags: map[string]string{"v2": fakegh.SHA('c')},
+			Files: map[string]map[string]string{fakegh.SHA('c'): {
 				"sub/action.yml":     "runs:\n  using: node20\n  main: dist/index.js\n",
 				"sub/dist/index.js":  "console.log(1)\n",
 				"node_modules/x.js":  "ignorado\n",
@@ -171,8 +72,8 @@ runs:
 			}},
 		},
 		"org/wf": {
-			tags: map[string]string{"v1": sha('d')},
-			files: map[string]map[string]string{sha('d'): {
+			Tags: map[string]string{"v1": fakegh.SHA('d')},
+			Files: map[string]map[string]string{fakegh.SHA('d'): {
 				".github/workflows/build.yml": "on: workflow_call\njobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n",
 			}},
 		},
@@ -211,7 +112,7 @@ func TestComponentMetadata(t *testing.T) {
 	cs := r.Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/a@v1")})
 	a, b, img := cs[0], cs[1], cs[2]
 
-	if a.Err != nil || a.Type != TypeComposite || a.RefType != RefTag || a.SHA != sha('a') ||
+	if a.Err != nil || a.Type != TypeComposite || a.RefType != RefTag || a.SHA != fakegh.SHA('a') ||
 		a.Visibility != VisPublic || a.Trusted || a.Depth != 0 || a.MetaFile != "action.yml" {
 		t.Errorf("org/a = %+v", a)
 	}
@@ -258,8 +159,8 @@ func TestReusableWorkflow(t *testing.T) {
 		t.Fatalf("componente = %+v", c)
 	}
 	// Só o arquivo é baixado: commits + git/ref/tags + contents, sem tarball.
-	if g.tarballs != 0 || client.Requests() != 3 {
-		t.Errorf("tarballs = %d, requisições = %d; quer 0 e 3", g.tarballs, client.Requests())
+	if g.Tarballs() != 0 || client.Requests() != 3 {
+		t.Errorf("tarballs = %d, requisições = %d; quer 0 e 3", g.Tarballs(), client.Requests())
 	}
 	if fs := c.Findings(); len(fs) != 1 || fs[0].File != "org/wf@ddddddd/.github/workflows/build.yml" {
 		t.Errorf("achados = %+v", fs)
@@ -295,14 +196,14 @@ func TestCacheAvoidsRequests(t *testing.T) {
 	// SHA completo não precisa resolver o ref: só o tarball, já em cache.
 	c3 := newClient()
 	NewResolver(&Fetcher{Client: c3, Dir: dir, RefTTL: time.Hour}, 0).
-		Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/a@" + sha('a'))})
+		Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/a@" + fakegh.SHA('a'))})
 	if c3.Requests() != 0 {
 		t.Errorf("SHA em cache: %d requisições, quer 0", c3.Requests())
 	}
 }
 
 func TestSameCommitDifferentRefs(t *testing.T) {
-	for _, order := range [][]string{{"v1", sha('a')}, {sha('a'), "v1"}} {
+	for _, order := range [][]string{{"v1", fakegh.SHA('a')}, {fakegh.SHA('a'), "v1"}} {
 		r, _ := newTestResolver(t, cycleGitHub(), 0)
 		cs := r.Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/a@" + order[0]), uses("org/a@" + order[1])})
 		if len(cs) != 1 || cs[0].Ref.Ref != order[0] || cs[0].Err != nil {
@@ -313,7 +214,7 @@ func TestSameCommitDifferentRefs(t *testing.T) {
 
 func TestPinnedBySHA(t *testing.T) {
 	r, _ := newTestResolver(t, cycleGitHub(), 0)
-	cs := r.Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/a@" + sha('a'))})
+	cs := r.Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/a@" + fakegh.SHA('a'))})
 	if len(cs) != 1 || cs[0].RefType != RefSHA || cs[0].Type != TypeComposite {
 		t.Fatalf("componentes = %+v, quer org/a analisada", cs)
 	}
@@ -322,7 +223,7 @@ func TestPinnedBySHA(t *testing.T) {
 func TestShortSHA(t *testing.T) {
 	r, _ := newTestResolver(t, cycleGitHub(), 0)
 	c := r.Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/a@aaaaaaa")})[0]
-	if c.RefType != RefShortSHA || c.SHA != sha('a') {
+	if c.RefType != RefShortSHA || c.SHA != fakegh.SHA('a') {
 		t.Errorf("componente = %+v", c)
 	}
 }
@@ -341,8 +242,11 @@ func TestNotFound(t *testing.T) {
 
 func TestRateLimitStopsFetching(t *testing.T) {
 	g := cycleGitHub()
-	g.rateLimited = true
+	g.RateLimited = true
 	r, client := newTestResolver(t, g, 1)
+	// Em paralelo, as Actions de um mesmo nível podem sair juntas antes do 403;
+	// com um worker, a contagem é exata.
+	r.Workers = 1
 	cs := r.Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/a@v1"), uses("org/node/sub@v2")})
 	var rl *RateLimitError
 	if len(cs) != 2 || !errors.As(cs[0].Err, &rl) || !errors.As(cs[1].Err, &rl) {
@@ -390,11 +294,11 @@ func TestExtractRejectsUnsafeEntries(t *testing.T) {
 
 func TestClassifyOffline(t *testing.T) {
 	cases := map[string]RefType{
-		"actions/checkout@" + sha('1'): RefSHA,
-		"actions/checkout":             RefNone,
-		"actions/checkout@v4":          RefUnknown,
-		"docker://alpine@sha256:abc":   RefDigest,
-		"docker://alpine:3":            RefImageTag,
+		"actions/checkout@" + fakegh.SHA('1'): RefSHA,
+		"actions/checkout":                    RefNone,
+		"actions/checkout@v4":                 RefUnknown,
+		"docker://alpine@sha256:abc":          RefDigest,
+		"docker://alpine:3":                   RefImageTag,
 	}
 	for raw, want := range cases {
 		if got := ClassifyOffline(uses(raw)); got != want {
@@ -412,10 +316,10 @@ func TestClassifyOffline(t *testing.T) {
 func TestFailedDownloadNotRepeated(t *testing.T) {
 	g := cycleGitHub()
 	// Tarball corrompido: a extração falha.
-	g.repos["org/a"].files[sha('a')] = nil
+	g.Repos["org/a"].Files[fakegh.SHA('a')] = nil
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/tarball/") {
-			g.tarballs++
+			g.CountTarball()
 			w.Write([]byte("não é gzip"))
 			return
 		}
@@ -429,7 +333,95 @@ func TestFailedDownloadNotRepeated(t *testing.T) {
 	if len(cs) != 2 || cs[0].Err == nil || cs[1].Err == nil {
 		t.Fatalf("componentes = %+v", cs)
 	}
-	if g.tarballs != 1 {
-		t.Errorf("tarball baixado %d vezes, quer 1", g.tarballs)
+	if g.Tarballs() != 1 {
+		t.Errorf("tarball baixado %d vezes, quer 1", g.Tarballs())
+	}
+}
+
+// writeFiles cria os arquivos (caminho relativo -> conteúdo) em dir.
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for p, c := range files {
+		full := filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestLocalActions(t *testing.T) {
+	repo := t.TempDir()
+	writeFiles(t, repo, map[string]string{
+		".github/actions/build/action.yml": `
+runs:
+  using: composite
+  steps:
+    - uses: org/a@v1
+    - uses: ./.github/actions/lint
+`,
+		".github/actions/lint/action.yaml": "runs:\n  using: composite\n  steps:\n    - run: make lint\n      shell: bash\n",
+	})
+	g := cycleGitHub()
+	// org/node usa uma Action local: relativa ao repositório de quem chama, não resolvível aqui.
+	g.Repos["org/node"].Files[fakegh.SHA('c')]["sub/action.yml"] = "runs:\n  using: composite\n  steps:\n    - uses: ./interna\n"
+	r, _ := newTestResolver(t, g, 1)
+	cs := r.ResolveAll(context.Background(), []Root{{
+		File:    filepath.Join(repo, ".github/workflows/ci.yml"),
+		RepoDir: repo,
+		Refs: []model.ActionRef{
+			uses("./.github/actions/build"),
+			uses("$/.github/actions/build"), // mesma Action pela outra sintaxe
+			uses("./.github/workflows/reusable.yml"),
+			uses("./../fora"),
+			uses("org/node/sub@v2"),
+		},
+	}})
+
+	got := map[string]*Component{}
+	for _, c := range cs {
+		got[c.Label()] = c
+	}
+	if len(cs) != 5 {
+		t.Fatalf("componentes = %v", labels(cs))
+	}
+	build := got["./.github/actions/build"]
+	if build == nil || !build.Local || build.Err != nil || build.Type != TypeComposite || build.RefType != RefLocal ||
+		build.File() != filepath.Join(repo, ".github/actions/build/action.yml") || len(build.Deps) != 2 {
+		t.Fatalf("build = %+v", build)
+	}
+	// Dependências da Action local: a remota e a local (depth 1).
+	if a := got["org/a@v1"]; a == nil || a.Depth != 1 || a.Err != nil {
+		t.Errorf("org/a = %+v", a)
+	}
+	if l := got["./.github/actions/lint"]; l == nil || !l.Local || l.Depth != 1 || l.MetaFile != ".github/actions/lint/action.yaml" {
+		t.Errorf("lint = %+v", l)
+	}
+	if f := got["./../fora"]; f == nil || f.Err == nil {
+		t.Errorf("caminho fora do repositório deveria dar erro: %+v", f)
+	}
+	if _, ok := got["./interna"]; ok {
+		t.Error("ref local dentro de Action remota não deveria ser resolvida")
+	}
+
+	// Achados de uma Action local apontam para o arquivo local, sem `entry`.
+	fs := build.Findings()
+	if len(fs) != 1 || fs[0].File != build.File() || fs[0].Entry != nil || fs[0].URL != "" || fs[0].Origin == "" {
+		t.Errorf("achados = %+v", fs)
+	}
+}
+
+func TestParallelSameRepoDownloadsOnce(t *testing.T) {
+	g := cycleGitHub()
+	g.Repos["org/node"].Files[fakegh.SHA('c')]["outra/action.yml"] = "runs:\n  using: node20\n  main: x.js\n"
+	r, _ := newTestResolver(t, g, 0)
+	cs := r.Resolve(context.Background(), "ci.yml", []model.ActionRef{uses("org/node/sub@v2"), uses("org/node/outra@v2")})
+	if len(cs) != 2 || cs[0].Err != nil || cs[1].Err != nil {
+		t.Fatalf("componentes = %+v", cs)
+	}
+	if g.Tarballs() != 1 {
+		t.Errorf("tarball baixado %d vezes, quer 1", g.Tarballs())
 	}
 }

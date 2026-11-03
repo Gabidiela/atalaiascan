@@ -2,6 +2,7 @@ package rules
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Gabidiela/atalaiascan/internal/model"
@@ -79,5 +80,17 @@ func TestRunCollectsActions(t *testing.T) {
 	res := Run(wf, Default())
 	if len(res.Actions) != 6 || len(res.Findings) == 0 {
 		t.Errorf("actions = %d, findings = %d", len(res.Actions), len(res.Findings))
+	}
+}
+
+func TestPinnedDynamicUses(t *testing.T) {
+	wf, err := parser.Parse("dyn.yml", []byte("on: push\njobs:\n  j:\n    runs-on: x\n    steps:\n      - uses: ${{ matrix.action }}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := PinnedActions{}.Check(wf)
+	check(t, got, []want{{6, model.Low}})
+	if !strings.Contains(got[0].Message, "expressão") {
+		t.Errorf("mensagem = %q", got[0].Message)
 	}
 }
