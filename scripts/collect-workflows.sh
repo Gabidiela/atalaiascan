@@ -40,17 +40,17 @@ local_refs() {
 # fetch_local_actions baixa as Actions locais do repositório $1 no commit $2 para $3.
 fetch_local_actions() {
   local repo=$1 sha=$2 root=$3 tree="$3/.tree.tsv" dir
-  local -A seen=()
+  local seen=$'\n' nseen=0 # diretórios já processados, um por linha (compatível com bash 3.2)
   for _ in 1 2 3; do # Actions locais podem usar outras Actions locais
     local pending=()
     while read -r dir; do
-      [ -n "$dir" ] && [ -z "${seen[$dir]:-}" ] && pending+=("$dir")
+      [ -n "$dir" ] && case "$seen" in *$'\n'"$dir"$'\n'*) ;; *) pending+=("$dir") ;; esac
     done < <(local_refs "$root")
     [ ${#pending[@]} -eq 0 ] && break
     [ -f "$tree" ] || gh api "repos/$repo/git/trees/$sha?recursive=1" \
       --jq '.tree[] | select(.type == "blob") | [.path, (.size | tostring)] | @tsv' > "$tree"
     for dir in "${pending[@]}"; do
-      seen[$dir]=1
+      seen+="$dir"$'\n'; nseen=$((nseen + 1))
       if [ "$dir" = "." ]; then
         pattern='^([^/]+|dist/.+)$'
       else
@@ -66,12 +66,12 @@ fetch_local_actions() {
         done
     done
   done
-  if [ ${#seen[@]} -gt 0 ]; then
-    echo "$repo: ${#seen[@]} Action(s) local(is)" >&2
+  if [ "$nseen" -gt 0 ]; then
+    echo "$repo: $nseen Action(s) local(is)" >&2
   fi
 }
 
-grep -vE '^\s*(#|$)' "$list" | while read -r repo; do
+grep -vE '^\s*(#|$)' "$list" | sed -E 's/[[:space:]]*#.*//' | while read -r repo; do
   root="$out/repos/${repo/\//__}"
   if line=$(grep "^$repo," "$manifest"); then
     fetch_local_actions "$repo" "$(cut -d, -f2 <<< "$line")" "$root"
