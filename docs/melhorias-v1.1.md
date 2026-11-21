@@ -66,3 +66,18 @@ Os 30 achados críticos são os mesmos nas duas versões.
 - **A ferramenta ficou menos sensível em alguns pontos, de propósito.** Uma exfiltração por `fetch(process.env.DESTINO)` (destino vindo de variável) e uma variável sensível que passa por mais de uma atribuição já não são reportadas.
 - **Não feito:** reconhecer gates na R3 (`needs` com verificação de permissão, `environment` com aprovação), reconhecer wrappers de execução na S2 (`@actions/exec`, scripts montados como texto) e análise de fluxo de dados completa.
 - **Variação entre execuções:** tags e branches mudam de commit. Entre a v1.0 e a v1.1 apareceram achados em Actions de outros commits (principalmente R5, 47), que não vêm da mudança de código.
+
+# v1.2: ajustes após a validação em conjunto novo
+
+A validação da v1.1 em 30 repositórios novos (92 achados classificados à mão, `results/holdout-v1.1`) mostrou taxas de falsos positivos de R1 33%, R2 17%, R4 8%, R5 0%, S1 100%, S2 83%, S3 100% e S4 86%. A v1.2 trata os padrões de falso positivo de S1 a S4 encontrados ali:
+
+| Regra | Mudança |
+|---|---|
+| S1 | Mais hospedagens de fornecedores confiáveis (codecov, codspeed, docker.com, helm.sh, keybase e outras); `command -v curl` não é chamada; download em script que confere checksum ou assinatura não é reportado; `}` não faz parte da URL (`${VAR:-https://...}`) |
+| S2 | Argumento que é parâmetro da função envolvente (invólucro de biblioteca) não é reportado; `eval echo \$"CC_$1"` (só parâmetros posicionais) não é reportado |
+| S3 | `echo "::add-mask::..."` não imprime o segredo; nomes como `PASSWORD_DEPRECATION_NUDGE` ou `TOKEN_FILE` não são segredos; serializar `process.env` só conta com destino externo desconhecido no código |
+| S4 | `LD_LIBRARY_PATH` e `PYTHONPATH` só contam com valor vindo da entrada da Action |
+
+**Efeito sobre os achados classificados à mão:** conjunto novo, 27 de 48 falsos positivos eliminados e 44 de 44 verdadeiros positivos mantidos; primeiro conjunto, 11 de 47 eliminados e 92 de 92 mantidos.
+
+**Cuidado:** a v1.2 foi calibrada olhando essas classificações. Os números acima não são uma estimativa independente; ela exige um terceiro conjunto de repositórios.

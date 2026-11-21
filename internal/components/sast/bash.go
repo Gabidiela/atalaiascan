@@ -42,6 +42,8 @@ type bashCommand struct {
 	name string         // nome efetivo (basename), ex.: curl
 	args []*sitter.Node // argumentos após o nome efetivo
 	sudo bool
+	// queryOnly: `command -v/-V` só pergunta se o programa existe, não o executa.
+	queryOnly bool
 }
 
 func (a *analysis) parseCommand(n *sitter.Node) bashCommand {
@@ -62,6 +64,9 @@ func (a *analysis) parseCommand(n *sitter.Node) bashCommand {
 		}
 		if w == "sudo" {
 			c.sudo = true
+		}
+		if w == "command" && len(words) > 0 && (a.text(words[0]) == "-v" || a.text(words[0]) == "-V") {
+			c.queryOnly = true
 		}
 		// Opções e atribuições do prefixo (sudo -E, env FOO=1).
 		for len(words) > 0 && (strings.HasPrefix(a.text(words[0]), "-") || strings.Contains(a.text(words[0]), "=")) {
@@ -102,7 +107,7 @@ func (a *analysis) bashCommand(c bashCommand) {
 	// a um servidor que não é confiável.
 	if names := a.sensitiveExpansions(c.args); len(names) > 0 {
 		switch {
-		case (c.name == "echo" || c.name == "printf") && a.printsToLog(c.node):
+		case (c.name == "echo" || c.name == "printf") && !strings.Contains(argText, "::add-mask::") && a.printsToLog(c.node):
 			a.add(c.node, RuleSensitive, model.Medium,
 				fmt.Sprintf("Variável sensível `%s` impressa no log: o mascaramento do GitHub é fácil de contornar", names[0]))
 		case downloaders[c.name] && hasUntrustedURL(argText):
@@ -112,6 +117,8 @@ func (a *analysis) bashCommand(c bashCommand) {
 	}
 
 	switch {
+	case downloaders[c.name] && c.queryOnly:
+		// `command -v curl`: só verifica se o programa existe.
 	case downloaders[c.name]:
 		if a.pipedToInterpreter(c.node) {
 			return // reportado no comando do interpretador
@@ -121,6 +128,8 @@ func (a *analysis) bashCommand(c bashCommand) {
 			sev, msg = model.Medium, "Requisição externa com `"+c.name+"` sem TLS (http://): o conteúdo pode ser adulterado no caminho"
 		} else if urls := urlRe.FindAllString(argText, -1); len(urls) > 0 && !hasUntrustedURL(argText) {
 			return // só a própria máquina e hospedagens conhecidas (GitHub, registros de pacotes)
+		} else if a.verifiesIntegrity() {
+			return // o script confere checksum ou assinatura do que baixa
 		}
 		a.add(c.node, RuleRequest, sev, msg)
 
@@ -135,7 +144,7 @@ func (a *analysis) bashCommand(c bashCommand) {
 			}
 		}
 		switch {
-		case c.name == "eval" && dynamic:
+		case c.name == "eval" && dynamic && !positionalEcho(c, argText):
 			a.add(c.node, RuleDynExec, model.High, "`eval` com conteúdo dinâmico: executa como código o que estiver na variável")
 		case shells[c.name] && dynamic && strings.HasPrefix(argText, "-c"):
 			a.add(c.node, RuleDynExec, model.Medium, "`"+c.name+" -c` com conteúdo dinâmico: executa como código o valor de uma variável")
@@ -248,7 +257,7 @@ func (a *analysis) sensitiveExpansions(args []*sitter.Node) []string {
 	for _, arg := range args {
 		descendants(arg, func(n *sitter.Node) bool {
 			if n.Type() == "variable_name" {
-				if name := a.text(n); sensitiveVarRe.MatchString(name) {
+				if name := a.text(n); isSensitiveName(name) {
 					out = append(out, name)
 				}
 			}
@@ -301,7 +310,7 @@ func (a *analysis) envFileWrite(stmt *sitter.Node, dst string) {
 	body := a.text(stmt)
 	switch {
 	case strings.Contains(dst, "GITHUB_ENV"):
-		if v := dangerousEnvRe.FindString(body); v != "" {
+		if v := dangerousEnvRe.FindString(body); v != "" && (!pathLikeEnvRe.MatchString(v) || inputDerivedRe.MatchString(body)) {
 			a.add(stmt, RuleEnvFile, model.High,
 				fmt.Sprintf("Define `%s` em GITHUB_ENV: altera o carregamento de código em todos os passos seguintes do job", v))
 			return
@@ -316,4 +325,13 @@ func (a *analysis) envFileWrite(stmt *sitter.Node, dst string) {
 				"Escrita em GITHUB_PATH com diretório vindo de entrada da Action: ele passa a ter prioridade na busca de executáveis")
 		}
 	}
+}
+
+var namedExpansionRe = regexp.MustCompile(`\$\{?[A-Za-z_]`)
+
+// positionalEcho reconhece `eval echo \$"PREFIXO_$1"`: indireção em que só
+// parâmetros posicionais variam. Se algum nome de variável entra na expansão
+// (`eval echo $CC_TOKEN`), o conteúdo pode vir de fora e continua reportado.
+func positionalEcho(c bashCommand, argText string) bool {
+	return len(c.args) > 0 && strings.HasPrefix(argText, "echo") && !namedExpansionRe.MatchString(strings.TrimPrefix(argText, "echo"))
 }

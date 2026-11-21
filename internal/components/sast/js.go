@@ -98,6 +98,9 @@ func (a *analysis) onceKey(key string) bool {
 	return false
 }
 
+// jsInputRe reconhece valores que vêm da entrada da Action.
+var jsInputRe = regexp.MustCompile(`getInput|INPUT_|context\.payload|github\.context`)
+
 func (a *analysis) jsCall(call, fn, args *sitter.Node) {
 	obj, name := a.callee(fn)
 	isNew := call.Type() == "new_expression"
@@ -137,13 +140,13 @@ func (a *analysis) jsCall(call, fn, args *sitter.Node) {
 	case obj == "" && (name == "eval" || name == "Function"),
 		obj == "vm" && jsVMFuncs[name],
 		isNew && obj == "vm" && name == "Script":
-		if arg != nil && !jsLiteral(arg) {
+		if arg != nil && !jsLiteral(arg) && !a.isParamOfEnclosingFunc(arg) {
 			a.add(call, RuleDynExec, model.High, "`"+a.text(fn)+"` com conteúdo dinâmico: executa como código um valor calculado em tempo de execução")
 		}
 
 	case !isNew && (jsProcObjectRe.MatchString(obj) || obj == "" && name != "exec") &&
 		(jsShellFuncs[name] || jsSpawnFuncs[name] && jsShellTrueRe.MatchString(argsText)):
-		if arg != nil && !jsLiteral(arg) {
+		if arg != nil && !jsLiteral(arg) && !a.isParamOfEnclosingFunc(arg) {
 			a.add(call, RuleDynExec, model.Medium, "Comando de shell dinâmico (`"+a.text(fn)+"`): se parte dele vier de entrada externa, permite injeção de comandos")
 		}
 
@@ -159,12 +162,13 @@ func (a *analysis) jsCall(call, fn, args *sitter.Node) {
 		}
 
 	case obj == "JSON" && name == "stringify", obj == "Object" && (name == "entries" || name == "values"):
-		if arg != nil && a.text(arg) == "process.env" {
+		if arg != nil && a.text(arg) == "process.env" && untrustedDest(string(a.src)) {
 			a.add(call, RuleSensitive, model.Medium, "Serializa todas as variáveis de ambiente, incluindo segredos repassados à Action")
 		}
 
 	case obj == "core" && name == "exportVariable":
-		if arg != nil && jsLiteral(arg) && dangerousEnvRe.MatchString(a.text(arg)) {
+		if v := dangerousEnvRe.FindString(a.text(arg)); arg != nil && jsLiteral(arg) && v != "" &&
+			(!pathLikeEnvRe.MatchString(v) || jsInputRe.MatchString(argsText)) {
 			a.add(call, RuleEnvFile, model.High,
 				fmt.Sprintf("Define %s para os passos seguintes: altera o carregamento de código em todo o job", a.text(arg)))
 		}
@@ -253,7 +257,7 @@ func (a *analysis) pyCall(call, fn, args *sitter.Node) {
 		}
 
 	case obj == "json" && name == "dumps", obj == "" && name == "dict":
-		if arg != nil && a.text(arg) == "os.environ" {
+		if arg != nil && a.text(arg) == "os.environ" && untrustedDest(string(a.src)) {
 			a.add(call, RuleSensitive, model.Medium, "Serializa todas as variáveis de ambiente, incluindo segredos repassados à Action")
 		}
 	}

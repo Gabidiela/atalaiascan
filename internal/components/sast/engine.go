@@ -214,6 +214,49 @@ func containsType(n *sitter.Node, types ...string) bool {
 // Variáveis de ambiente que costumam guardar credenciais.
 var sensitiveVarRe = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL|ACCESS_?KEY)`)
 
+// notSecretNameRe reconhece nomes que citam um termo sensível mas guardam
+// texto, caminho ou endereço (PASSWORD_DEPRECATION_NUDGE, TOKEN_FILE, SECRET_URL).
+var notSecretNameRe = regexp.MustCompile(`(?i)_(NUDGE|MESSAGE|MSG|TEXT|HINT|LABEL|NAME|FILE|PATH|URL|DIR|WARNING|HELP)$`)
+
+// isSensitiveName informa se o nome de variável indica um segredo.
+func isSensitiveName(name string) bool {
+	return sensitiveVarRe.MatchString(name) && !notSecretNameRe.MatchString(name)
+}
+
+// integrityRe reconhece a verificação de integridade do que foi baixado
+// (checksum, assinatura PGP, cosign). Um script que a faz trata o download
+// como dado a conferir, e não como entrada confiável.
+var integrityRe = regexp.MustCompile(`(?i)\b(sha(?:1|224|256|384|512)sum|shasum|gpgv?\s+--(?:verify|status-fd)|gpgv\b|cosign\s+verify|minisign|openssl\s+dgst|sha256sum\s+-c|Get-FileHash)\b`)
+
+func (a *analysis) verifiesIntegrity() bool { return integrityRe.Match(a.src) }
+
+// paramNames devolve os nomes de parâmetros das funções que envolvem o nó.
+func (a *analysis) isParamOfEnclosingFunc(n *sitter.Node) bool {
+	if n.Type() != "identifier" {
+		return false
+	}
+	name := a.text(n)
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		switch p.Type() {
+		case "function_declaration", "function_expression", "function", "arrow_function", "method_definition", "generator_function", "generator_function_declaration":
+			if ps := p.ChildByFieldName("parameters"); ps != nil {
+				for i := 0; i < int(ps.NamedChildCount()); i++ {
+					if a.text(ps.NamedChild(i)) == name {
+						return true
+					}
+				}
+			} else if pp := p.ChildByFieldName("parameter"); pp != nil && a.text(pp) == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// pathLikeEnvRe: variáveis que só carregam código se o diretório for controlado
+// por quem ataca; com um caminho fixo da própria Action (setup-python) são normais.
+var pathLikeEnvRe = regexp.MustCompile(`^(LD_LIBRARY_PATH|PYTHONPATH)$`)
+
 // Variáveis que, escritas em GITHUB_ENV, alteram a execução dos passos seguintes.
 var dangerousEnvRe = regexp.MustCompile(`\b(LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|NODE_OPTIONS|BASH_ENV|ENV|PYTHONPATH|PYTHONSTARTUP|PERL5OPT|RUBYOPT|JAVA_TOOL_OPTIONS|GIT_ASKPASS|GIT_SSH_COMMAND)\b`)
 
@@ -256,10 +299,10 @@ func MaskExpressions(src string) string {
 // --- Destinos de rede ---
 
 var (
-	urlRe = regexp.MustCompile("https?://[^\\s\"'`)<>]+")
+	urlRe = regexp.MustCompile("https?://[^\\s\"'`)<>}]+")
 	// Hospedagens e registros de pacotes conhecidos. A requisição a eles é o uso
 	// normal de uma Action; o que merece atenção é o destino desconhecido.
-	trustedHostRe = regexp.MustCompile(`(?i)^(?:[a-z0-9-]+\.)*(?:github\.com|githubusercontent\.com|githubapp\.com|npmjs\.org|npmjs\.com|pypi\.org|pythonhosted\.org|rubygems\.org|crates\.io|ghcr\.io|docker\.io|golang\.org|go\.dev|maven\.org|nuget\.org)$`)
+	trustedHostRe = regexp.MustCompile(`(?i)^(?:[a-z0-9-]+\.)*(?:github\.com|githubusercontent\.com|githubapp\.com|npmjs\.org|npmjs\.com|pypi\.org|pythonhosted\.org|rubygems\.org|crates\.io|ghcr\.io|docker\.io|golang\.org|go\.dev|maven\.org|nuget\.org|codecov\.io|codspeed\.io|docker\.com|helm\.sh|hashicorp\.com|nodejs\.org|python\.org|rust-lang\.org|rustup\.rs|anthropic\.com|openai\.com|googleapis\.com|amazonaws\.com|azure\.com|microsoft\.com|gitlab\.com|bitbucket\.org|sigstore\.dev|keybase\.io)$`)
 )
 
 func hostOf(u string) string {
@@ -411,7 +454,7 @@ func (a *analysis) envRegexp() *regexp.Regexp {
 // @actions/* e não contam.
 func (a *analysis) sensitiveEnvName(text string) string {
 	for _, m := range a.envRegexp().FindAllStringSubmatch(text, -1) {
-		if sensitiveVarRe.MatchString(m[1]) && !strings.HasPrefix(m[1], "ACTIONS_") {
+		if isSensitiveName(m[1]) && !strings.HasPrefix(m[1], "ACTIONS_") {
 			return m[1]
 		}
 	}
