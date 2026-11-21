@@ -44,9 +44,10 @@ func (r ExternalInputs) Check(wf *parser.Workflow) []model.Finding {
 	for _, j := range wf.Jobs {
 		for i, s := range j.Steps {
 			pos, evidence, ok := r.untrustedCheckout(s)
-			if !ok || gated(wf, j, s) || unprivileged(j, s) {
+			if !ok || unprivileged(j, s) {
 				continue
 			}
+			barrier := gateReason(wf, j, s)
 			sev := model.High
 			for _, next := range j.Steps[i+1:] {
 				if next.Run != "" || (next.Uses != nil && next.Uses.Kind == model.KindLocal) {
@@ -54,11 +55,18 @@ func (r ExternalInputs) Check(wf *parser.Workflow) []model.Finding {
 					break
 				}
 			}
+			msg := fmt.Sprintf("Checkout do código de um pull request externo em workflow disparado por `%s`: "+
+				"o código não confiável roda com o token e os segredos do repositório", trigger)
+			if barrier != "" {
+				// Há uma barreira visível, mas a ferramenta não confirma que ela bloqueia.
+				sev = model.Low
+				msg = fmt.Sprintf("Checkout do código de um pull request externo em workflow disparado por `%s`, "+
+					"com barreira aparente (%s): confirme que ela bloqueia PRs não confiáveis", trigger, barrier)
+			}
 			out = append(out, model.Finding{
-				RuleID:   r.ID(),
-				Severity: sev,
-				Message: fmt.Sprintf("Checkout do código de um pull request externo em workflow disparado por `%s`: "+
-					"o código não confiável roda com o token e os segredos do repositório", trigger),
+				RuleID:    r.ID(),
+				Severity:  sev,
+				Message:   msg,
 				File:      wf.File,
 				Pos:       pos,
 				Evidence:  evidence,
@@ -96,19 +104,23 @@ var trustedCondRe = regexp.MustCompile(`(?i)head\.repo\.full_name\s*==\s*github\
 var permissionCheckRe = regexp.MustCompile(`(?i)check[-_ ]?(user|actor)?[-_ ]?permission|get-?user-?permission|` +
 	`collaborators/[^\s]*permission|author_association|membership|is[-_ ]?(maintainer|collaborator)`)
 
-// gated informa se o job só roda depois de uma barreira: ambiente de implantação
+// gateReason descreve a barreira que antecede o job, ou "" se não há: ambiente de implantação
 // (que pode exigir aprovação), condição `if` que restringe a confiáveis, ou um
 // job de que ele depende (`needs`) que verifica a permissão de quem disparou.
 // A barreira é suposta eficaz; a ferramenta não vê as regras de proteção do ambiente.
-func gated(wf *parser.Workflow, j *parser.Job, s *parser.Step) bool {
-	if j.Environment != "" || trustedCondRe.MatchString(j.If) || trustedCondRe.MatchString(s.If) {
-		return true
+func gateReason(wf *parser.Workflow, j *parser.Job, s *parser.Step) string {
+	switch {
+	case j.Environment != "":
+		return "ambiente `" + j.Environment + "`, que só protege se exigir aprovação"
+	case trustedCondRe.MatchString(j.If) || trustedCondRe.MatchString(s.If):
+		return "condição `if` que restringe a PRs de confiança"
 	}
 	byID := map[string]*parser.Job{}
 	for _, o := range wf.Jobs {
 		byID[o.ID] = o
 	}
 	seen := map[string]bool{}
+	found := ""
 	var walk func(*parser.Job) bool
 	walk = func(cur *parser.Job) bool {
 		for _, n := range cur.Needs {
@@ -116,13 +128,20 @@ func gated(wf *parser.Workflow, j *parser.Job, s *parser.Step) bool {
 				continue
 			}
 			seen[n] = true
-			if isPermissionCheck(byID[n]) || walk(byID[n]) {
+			if isPermissionCheck(byID[n]) {
+				found = n
+				return true
+			}
+			if walk(byID[n]) {
 				return true
 			}
 		}
 		return false
 	}
-	return walk(j)
+	if walk(j) {
+		return "job `" + found + "` que verifica permissão"
+	}
+	return ""
 }
 
 func isPermissionCheck(j *parser.Job) bool {

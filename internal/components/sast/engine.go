@@ -514,7 +514,7 @@ func (a *analysis) sensitiveRef(text string, at *sitter.Node) string {
 		if at.StartByte() < al.scope.StartByte() || at.EndByte() > al.scope.EndByte() {
 			continue
 		}
-		if regexp.MustCompile(`\b` + regexp.QuoteMeta(al.name) + `\b`).MatchString(text) {
+		if regexp.MustCompile(`\b` + regexp.QuoteMeta(al.name) + `\b`).MatchString(plainStringRe.ReplaceAllString(text, `""`)) {
 			return al.env
 		}
 	}
@@ -556,6 +556,10 @@ func (a *analysis) cleanText(n *sitter.Node) string {
 // da Action, ambiente, argumentos, rede, arquivos, dados decodificados.
 var externalOriginRe = regexp.MustCompile(`getInput|getMultilineInput|process\.env|process\.argv|\binputs?\b|\bcontext\b|payload|` +
 	`Buffer\.from|\batob\b|base64|\bfetch\b|axios|https?\.|\bresponse\b|\.data\b|\.body\b|readFile|require\(|os\.environ|sys\.argv|\bargv\b`)
+
+// plainStringRe casa textos entre aspas simples ou duplas (não templates): o
+// nome de uma variável dentro de uma mensagem não é uso da variável.
+var plainStringRe = regexp.MustCompile(`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'`)
 
 var identRe = regexp.MustCompile(`[A-Za-z_$][A-Za-z0-9_$]*`)
 

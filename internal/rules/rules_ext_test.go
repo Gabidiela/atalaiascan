@@ -261,13 +261,13 @@ func TestPwnRequestGates(t *testing.T) {
 		{"sem barreira", head + "  b:\n    runs-on: x\n    steps:\n" + co + "      - run: make\n", 1},
 		{"needs de job que verifica permissão", head +
 			"  check-actor-permissions:\n    runs-on: x\n    steps:\n      - uses: actions-cool/check-user-permission@v2\n" +
-			"  b:\n    needs: [check-actor-permissions]\n    runs-on: x\n    steps:\n" + co + "      - run: make\n", 0},
+			"  b:\n    needs: [check-actor-permissions]\n    runs-on: x\n    steps:\n" + co + "      - run: make\n", 1},
 		{"needs de job comum não é barreira", head +
 			"  lint:\n    runs-on: x\n    steps:\n      - run: echo\n" +
 			"  b:\n    needs: lint\n    runs-on: x\n    steps:\n" + co, 1},
-		{"ambiente de aprovação", head + "  b:\n    environment: external\n    runs-on: x\n    steps:\n" + co, 0},
+		{"ambiente de aprovação", head + "  b:\n    environment: external\n    runs-on: x\n    steps:\n" + co, 1},
 		{"somente PR do mesmo repositório", head +
-			"  b:\n    if: github.event.pull_request.head.repo.full_name == github.repository\n    runs-on: x\n    steps:\n" + co, 0},
+			"  b:\n    if: github.event.pull_request.head.repo.full_name == github.repository\n    runs-on: x\n    steps:\n" + co, 1},
 		{"job sem escrita, sem credencial e sem segredo", head +
 			"  b:\n    permissions:\n      contents: read\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n          persist-credentials: false\n      - run: make\n", 0},
 		{"mesmo job, mas usa segredo", head +
@@ -278,6 +278,35 @@ func TestPwnRequestGates(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ExternalInputs{}.Check(parse(t, tc.src))
+			if len(got) != tc.want {
+				t.Fatalf("achados = %d, quer %d: %+v", len(got), tc.want, got)
+			}
+			// Barreira aparente: o achado continua, mas com severidade baixa.
+			barrier := tc.name == "needs de job que verifica permissão" || tc.name == "ambiente de aprovação" || tc.name == "somente PR do mesmo repositório"
+			if barrier && got[0].Severity != model.Low {
+				t.Errorf("com barreira, severidade = %s, quer Baixa", got[0].Severity)
+			}
+		})
+	}
+}
+
+func TestPermissionsTokenHanded(t *testing.T) {
+	const head = "on: push\njobs:\n  b:\n    runs-on: x\n    permissions:\n      pull-requests: write\n    steps:\n"
+	cases := []struct {
+		name, steps string
+		want        int
+	}{
+		{"sem uso visível", "      - run: make\n", 1},
+		{"token entregue a script via env", "      - run: python3 bot.py\n        env:\n          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n", 0},
+		{"checkout com token não conta", "      - uses: actions/checkout@v4\n        with:\n          token: ${{ secrets.GITHUB_TOKEN }}\n      - run: make\n", 1},
+		{"token entregue a Action de terceiros continua reportado", "      - uses: acme/bot@v1\n        with:\n          token: ${{ secrets.GITHUB_TOKEN }}\n", 1},
+		{"token entregue a Action local", "      - uses: ./.github/actions/bot\n        with:\n          token: ${{ secrets.GITHUB_TOKEN }}\n", 0},
+		{"token no env do job e passo de script", "      - run: python3 bot.py\n", 1},
+		{"semantic-release", "      - run: npx semantic-release\n", 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Permissions{}.Check(parse(t, head+tc.steps))
 			if len(got) != tc.want {
 				t.Fatalf("achados = %d, quer %d: %+v", len(got), tc.want, got)
 			}

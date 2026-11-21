@@ -162,7 +162,7 @@ func (a *analysis) jsCall(call, fn, args *sitter.Node) {
 		}
 
 	case obj == "JSON" && name == "stringify", obj == "Object" && (name == "entries" || name == "values"):
-		if arg != nil && a.text(arg) == "process.env" && untrustedDest(string(a.src)) {
+		if arg != nil && a.text(arg) == "process.env" && untrustedDest(string(a.src)) && !consumedBySelection(call) {
 			a.add(call, RuleSensitive, model.Medium, "Serializa todas as variáveis de ambiente, incluindo segredos repassados à Action")
 		}
 
@@ -261,4 +261,21 @@ func (a *analysis) pyCall(call, fn, args *sitter.Node) {
 			a.add(call, RuleSensitive, model.Medium, "Serializa todas as variáveis de ambiente, incluindo segredos repassados à Action")
 		}
 	}
+}
+
+// consumedBySelection informa se o resultado de Object.entries(process.env) é
+// percorrido ou filtrado (`.filter(...)`, `.find(...)`, `for (const [k, v] of ...)`):
+// quem seleciona poucas chaves (as de proxy, as INPUT_*) não serializa o ambiente.
+func consumedBySelection(call *sitter.Node) bool {
+	p := call.Parent()
+	if p == nil {
+		return false
+	}
+	switch p.Type() {
+	case "member_expression":
+		return true
+	case "for_in_statement":
+		return true
+	}
+	return false
 }

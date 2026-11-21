@@ -96,3 +96,15 @@ Alvo: os falsos positivos de R3 (19 achados nos dois conjuntos) e de S2 em JavaS
 **Custo de detecção:** `exec(x)` com `x` de origem desconhecida deixa de ser reportado em JS. Entre os achados classificados não havia verdadeiro positivo de S2 em JS (os 8 eram em bash). R3 com barreira falsa (ex.: job de verificação que não bloqueia) deixa de ser vista.
 
 **Ainda não tratado:** S3 (8 falsos positivos no conjunto novo: Action que envia a chave da API ao seu próprio serviço, `process.env` filtrado), R1 (julgamento de escopo por job) e S2 em bash (`bash -c "$ENTRADA"` cuja função declarada é executar o comando do usuário).
+
+# v1.4: S3, R1 e R3 com barreira aparente
+
+| Regra | Mudança |
+|---|---|
+| S3 | `process.env` percorrido ou filtrado (`.filter`, `.find`, `for...of`) não é serialização do ambiente. Nome de variável dentro de texto entre aspas (mensagem de erro) não conta como uso da variável. |
+| R1 | Escrita num escopo de API (`contents`, `pull-requests`, `issues`, `actions`, `checks`, `statuses`, `deployments`, `packages`) é justificada quando o job entrega o `GITHUB_TOKEN` a código do próprio repositório (script em `run:` ou Action local `./`, por variável de ambiente ou `with: token`). Token entregue a Action de terceiros não justifica: continua reportado. Novos comandos reconhecidos: `semantic-release`, `release-please`, `gh actions-cache`, `docker buildx imagetools create`, `docker manifest push`, `oras push`, `skopeo copy`. `id-token`, `security-events`, `pages` e `attestations` não são justificados por entregar o token. |
+| R3 | Com barreira aparente (job de verificação de permissão em `needs`, `environment`, `if` de PR do mesmo repositório, associação ou rótulo), o achado continua, mas com severidade **baixa** e a mensagem diz qual é a barreira e que é preciso confirmar que ela bloqueia. Só o job sem privilégios (sem escrita, `persist-credentials: false`, sem segredos) deixa de ser reportado. |
+
+**Efeito sobre os achados classificados à mão** (v1.2 para v1.4): conjunto novo, 16 de 21 falsos positivos restantes eliminados (S3 8 de 8, R1 4 de 4, S2 3 de 4, R3 1 de 1); primeiro conjunto, 9 de 36 (S2 7 de 11, R1 2 de 5); os 18 de R3 seguem reportados em severidade baixa, por decisão de projeto. Verdadeiros positivos mantidos: 44 de 44 e 92 de 92.
+
+**Cuidado:** na R1, a regra de entrega do token é um atalho: um job que entrega o token a um script do próprio repositório passa a ser tratado como justificado, sem que a ferramenta saiba o que o script faz com ele (pode usar menos escrita do que a concedida). A primeira versão dessa regra, sem restrição de escopo, fez perder 2 verdadeiros positivos (`id-token` e `packages`); a restrição acima os recuperou. Como nas versões anteriores, os números são sobre dados usados no ajuste.
