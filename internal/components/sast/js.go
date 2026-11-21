@@ -140,13 +140,13 @@ func (a *analysis) jsCall(call, fn, args *sitter.Node) {
 	case obj == "" && (name == "eval" || name == "Function"),
 		obj == "vm" && jsVMFuncs[name],
 		isNew && obj == "vm" && name == "Script":
-		if arg != nil && !jsLiteral(arg) && !a.isParamOfEnclosingFunc(arg) {
+		if arg != nil && !jsLiteral(arg) && !a.isParamOfEnclosingFunc(arg) && a.hasExternalOrigin(argsText, call) {
 			a.add(call, RuleDynExec, model.High, "`"+a.text(fn)+"` com conteúdo dinâmico: executa como código um valor calculado em tempo de execução")
 		}
 
 	case !isNew && (jsProcObjectRe.MatchString(obj) || obj == "" && name != "exec") &&
 		(jsShellFuncs[name] || jsSpawnFuncs[name] && jsShellTrueRe.MatchString(argsText)):
-		if arg != nil && !jsLiteral(arg) && !a.isParamOfEnclosingFunc(arg) {
+		if arg != nil && !jsLiteral(arg) && !a.isParamOfEnclosingFunc(arg) && a.hasExternalOrigin(argsText, call) {
 			a.add(call, RuleDynExec, model.Medium, "Comando de shell dinâmico (`"+a.text(fn)+"`): se parte dele vier de entrada externa, permite injeção de comandos")
 		}
 

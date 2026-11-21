@@ -103,10 +103,18 @@ type analysis struct {
 	// aliases: variáveis locais que recebem uma variável de ambiente sensível
 	// (`const t = process.env.GH_TOKEN`), para seguir o valor até um destino.
 	aliases []alias
+	// decls: texto atribuído a cada variável local (todas as declarações de um
+	// nome no arquivo), para seguir de onde vem o argumento de uma execução dinâmica.
+	decls map[string][]decl
 }
 
 // alias vale somente dentro do escopo (função ou arquivo) em que foi atribuído:
 // em código minificado, o mesmo nome curto é reutilizado em muitas funções.
+type decl struct {
+	text  string
+	scope *sitter.Node
+}
+
 type alias struct {
 	name, env string
 	scope     *sitter.Node
@@ -478,14 +486,17 @@ func (a *analysis) findAliases(root *sitter.Node) {
 	}
 	for _, m := range a.matches(root, query) {
 		name := a.text(m["n"])
+		if a.decls == nil {
+			a.decls = map[string][]decl{}
+		}
+		if sc := scopeOf(m["n"], scopeTypes); sc != nil {
+			a.decls[name] = append(a.decls[name], decl{a.text(m["v"]), sc})
+		}
 		env := a.sensitiveEnvName(a.text(m["v"]))
 		if env == "" || len(name) < 3 { // nomes de 1-2 letras: código minificado
 			continue
 		}
-		scope := m["n"].Parent()
-		for scope != nil && !scopeTypes[scope.Type()] {
-			scope = scope.Parent()
-		}
+		scope := scopeOf(m["n"], scopeTypes)
 		if scope != nil {
 			a.aliases = append(a.aliases, alias{name: name, env: env, scope: scope})
 		}
@@ -539,4 +550,42 @@ func (a *analysis) cleanText(n *sitter.Node) string {
 		return true
 	})
 	return string(b)
+}
+
+// externalOriginRe reconhece o que indica valor vindo de fora do código: entrada
+// da Action, ambiente, argumentos, rede, arquivos, dados decodificados.
+var externalOriginRe = regexp.MustCompile(`getInput|getMultilineInput|process\.env|process\.argv|\binputs?\b|\bcontext\b|payload|` +
+	`Buffer\.from|\batob\b|base64|\bfetch\b|axios|https?\.|\bresponse\b|\.data\b|\.body\b|readFile|require\(|os\.environ|sys\.argv|\bargv\b`)
+
+var identRe = regexp.MustCompile(`[A-Za-z_$][A-Za-z0-9_$]*`)
+
+// hasExternalOrigin informa se o argumento de uma execução dinâmica tem origem
+// externa visível: no próprio texto ou, seguindo um nível, na declaração das
+// variáveis locais que ele usa. Sem origem visível (`new Function(params, source)`
+// de um motor de templates, `execSync(cmd)` com `cmd` montado só com literais),
+// o achado não é reportado: não há como saber de onde vem o valor, e as
+// bibliotecas empacotadas dominam esse caso.
+func (a *analysis) hasExternalOrigin(text string, at *sitter.Node) bool {
+	if externalOriginRe.MatchString(text) {
+		return true
+	}
+	for _, id := range identRe.FindAllString(text, -1) {
+		for _, d := range a.decls[id] {
+			// só declarações do escopo da chamada: em código minificado o mesmo
+			// nome é reutilizado em muitas funções.
+			if at.StartByte() >= d.scope.StartByte() && at.EndByte() <= d.scope.EndByte() && externalOriginRe.MatchString(d.text) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// scopeOf devolve o bloco (função ou arquivo) em que o nó vale.
+func scopeOf(n *sitter.Node, types map[string]bool) *sitter.Node {
+	sc := n.Parent()
+	for sc != nil && !types[sc.Type()] {
+		sc = sc.Parent()
+	}
+	return sc
 }

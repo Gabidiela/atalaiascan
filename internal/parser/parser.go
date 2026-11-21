@@ -47,6 +47,7 @@ type Step struct {
 	// RunLiteral indica `run: |`: o conteúdo começa na linha seguinte a RunPos.
 	RunLiteral bool
 	Shell      string // valor de `shell:`; vazio usa o padrão do runner (bash)
+	If         string // condição `if:` do step
 	With       []KV
 	Env        []KV
 }
@@ -67,6 +68,8 @@ type Job struct {
 	// Environment é o ambiente de implantação do job (`environment:`), que pode
 	// exigir aprovação manual antes da execução. Vazio quando não há.
 	Environment string
+	// If é a condição `if:` do job.
+	If string
 }
 
 // Workflow é a estrutura navegável de um arquivo de workflow.
@@ -201,6 +204,7 @@ func parseJob(key, n *yaml.Node) *Job {
 		Name:        scalar(get(n, "name")),
 		Permissions: parsePermissions(get(n, "permissions")),
 		Env:         keyValues(get(n, "env")),
+		If:          scalar(get(n, "if")),
 	}
 	if u := get(n, "uses"); u != nil {
 		ref := model.ParseUses(scalar(u), pos(u))
@@ -240,6 +244,7 @@ func parseStep(n *yaml.Node) *Step {
 		ID:    scalar(get(n, "id")),
 		Name:  scalar(get(n, "name")),
 		Shell: scalar(get(n, "shell")),
+		If:    scalar(get(n, "if")),
 		With:  keyValues(get(n, "with")),
 		Env:   keyValues(get(n, "env")),
 	}

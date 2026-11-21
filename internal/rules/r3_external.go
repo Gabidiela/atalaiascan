@@ -44,7 +44,7 @@ func (r ExternalInputs) Check(wf *parser.Workflow) []model.Finding {
 	for _, j := range wf.Jobs {
 		for i, s := range j.Steps {
 			pos, evidence, ok := r.untrustedCheckout(s)
-			if !ok {
+			if !ok || gated(wf, j, s) || unprivileged(j, s) {
 				continue
 			}
 			sev := model.High
@@ -82,4 +82,106 @@ func (ExternalInputs) untrustedCheckout(s *parser.Step) (model.Pos, string, bool
 		return s.RunPos, "gh pr checkout", true
 	}
 	return model.Pos{}, "", false
+}
+
+// Condições que restringem o job a código ou autores de confiança: PR do
+// próprio repositório (não de fork), associação do autor com o repositório ou
+// rótulo posto por quem tem permissão de triagem.
+var trustedCondRe = regexp.MustCompile(`(?i)head\.repo\.full_name\s*==\s*github\.repository|` +
+	`head\.repo\.fork\s*==\s*false|author_association|github\.event\.(label|pull_request\.labels)|` +
+	`\.labels\.\*?\.?name|permission`)
+
+// permissionCheckRe reconhece um job (id, nome ou passos) que verifica a
+// permissão de quem disparou o workflow antes de os demais rodarem.
+var permissionCheckRe = regexp.MustCompile(`(?i)check[-_ ]?(user|actor)?[-_ ]?permission|get-?user-?permission|` +
+	`collaborators/[^\s]*permission|author_association|membership|is[-_ ]?(maintainer|collaborator)`)
+
+// gated informa se o job só roda depois de uma barreira: ambiente de implantação
+// (que pode exigir aprovação), condição `if` que restringe a confiáveis, ou um
+// job de que ele depende (`needs`) que verifica a permissão de quem disparou.
+// A barreira é suposta eficaz; a ferramenta não vê as regras de proteção do ambiente.
+func gated(wf *parser.Workflow, j *parser.Job, s *parser.Step) bool {
+	if j.Environment != "" || trustedCondRe.MatchString(j.If) || trustedCondRe.MatchString(s.If) {
+		return true
+	}
+	byID := map[string]*parser.Job{}
+	for _, o := range wf.Jobs {
+		byID[o.ID] = o
+	}
+	seen := map[string]bool{}
+	var walk func(*parser.Job) bool
+	walk = func(cur *parser.Job) bool {
+		for _, n := range cur.Needs {
+			if seen[n] || byID[n] == nil {
+				continue
+			}
+			seen[n] = true
+			if isPermissionCheck(byID[n]) || walk(byID[n]) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(j)
+}
+
+func isPermissionCheck(j *parser.Job) bool {
+	if permissionCheckRe.MatchString(j.ID) || permissionCheckRe.MatchString(j.Name) {
+		return true
+	}
+	for _, s := range j.Steps {
+		if (s.Uses != nil && permissionCheckRe.MatchString(s.Uses.Raw)) || permissionCheckRe.MatchString(s.Run) {
+			return true
+		}
+	}
+	return false
+}
+
+var secretRefRe = regexp.MustCompile(`secrets\.([A-Za-z0-9_]+)`)
+
+// unprivileged informa se o código do PR roda sem nada a roubar: o job declara
+// `permissions` sem escrita, o checkout não guarda o token (`persist-credentials:
+// false`) e nenhum segredo (além do GITHUB_TOKEN) é usado no job.
+func unprivileged(j *parser.Job, checkout *parser.Step) bool {
+	if j.Permissions == nil || j.Permissions.Shorthand == "write-all" {
+		return false
+	}
+	for _, kv := range j.Permissions.Scopes {
+		if strings.EqualFold(kv.Value, "write") {
+			return false
+		}
+	}
+	persistOff := false
+	for _, kv := range checkout.With {
+		if kv.Key == "persist-credentials" && strings.EqualFold(kv.Value, "false") {
+			persistOff = true
+		}
+	}
+	if checkout.Uses == nil || !persistOff {
+		return false
+	}
+	usesSecret := func(text string) bool {
+		for _, m := range secretRefRe.FindAllStringSubmatch(text, -1) {
+			if m[1] != "GITHUB_TOKEN" {
+				return true
+			}
+		}
+		return false
+	}
+	for _, kv := range j.Env {
+		if usesSecret(kv.Value) {
+			return false
+		}
+	}
+	for _, st := range j.Steps {
+		if usesSecret(st.Run) {
+			return false
+		}
+		for _, kv := range append(append([]parser.KV{}, st.With...), st.Env...) {
+			if usesSecret(kv.Value) {
+				return false
+			}
+		}
+	}
+	return true
 }

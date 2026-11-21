@@ -250,3 +250,37 @@ jobs:
 `)
 	check(t, Permissions{}.Check(multi), []want{{3, model.Medium}}) // vale para os dois jobs
 }
+
+func TestPwnRequestGates(t *testing.T) {
+	const head = "on: pull_request_target\njobs:\n"
+	const co = "      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n"
+	cases := []struct {
+		name, src string
+		want      int
+	}{
+		{"sem barreira", head + "  b:\n    runs-on: x\n    steps:\n" + co + "      - run: make\n", 1},
+		{"needs de job que verifica permissão", head +
+			"  check-actor-permissions:\n    runs-on: x\n    steps:\n      - uses: actions-cool/check-user-permission@v2\n" +
+			"  b:\n    needs: [check-actor-permissions]\n    runs-on: x\n    steps:\n" + co + "      - run: make\n", 0},
+		{"needs de job comum não é barreira", head +
+			"  lint:\n    runs-on: x\n    steps:\n      - run: echo\n" +
+			"  b:\n    needs: lint\n    runs-on: x\n    steps:\n" + co, 1},
+		{"ambiente de aprovação", head + "  b:\n    environment: external\n    runs-on: x\n    steps:\n" + co, 0},
+		{"somente PR do mesmo repositório", head +
+			"  b:\n    if: github.event.pull_request.head.repo.full_name == github.repository\n    runs-on: x\n    steps:\n" + co, 0},
+		{"job sem escrita, sem credencial e sem segredo", head +
+			"  b:\n    permissions:\n      contents: read\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n          persist-credentials: false\n      - run: make\n", 0},
+		{"mesmo job, mas usa segredo", head +
+			"  b:\n    permissions:\n      contents: read\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n          persist-credentials: false\n      - run: deploy\n        env:\n          K: ${{ secrets.DEPLOY_KEY }}\n", 1},
+		{"permissão de escrita no job", head +
+			"  b:\n    permissions:\n      contents: write\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n          persist-credentials: false\n", 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ExternalInputs{}.Check(parse(t, tc.src))
+			if len(got) != tc.want {
+				t.Fatalf("achados = %d, quer %d: %+v", len(got), tc.want, got)
+			}
+		})
+	}
+}

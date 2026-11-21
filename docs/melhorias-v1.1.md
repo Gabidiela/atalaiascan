@@ -81,3 +81,18 @@ A validação da v1.1 em 30 repositórios novos (92 achados classificados à mã
 **Efeito sobre os achados classificados à mão:** conjunto novo, 27 de 48 falsos positivos eliminados e 44 de 44 verdadeiros positivos mantidos; primeiro conjunto, 11 de 47 eliminados e 92 de 92 mantidos.
 
 **Cuidado:** a v1.2 foi calibrada olhando essas classificações. Os números acima não são uma estimativa independente; ela exige um terceiro conjunto de repositórios.
+
+# v1.3: gates na R3 e origem do valor na S2
+
+Alvo: os falsos positivos de R3 (19 achados nos dois conjuntos) e de S2 em JavaScript, que a v1.2 não tratava.
+
+| Regra | Mudança |
+|---|---|
+| R3 | Checkout de PR externo não é reportado quando há barreira: job em `needs` que verifica a permissão de quem disparou (`check-user-permission`, `author_association` etc.), `environment`, condição `if` que restringe a PR do mesmo repositório, associação do autor ou rótulo, ou job sem escrita, com `persist-credentials: false` e sem segredos. A barreira é suposta eficaz: a ferramenta não vê as regras de proteção do ambiente nem confirma que o job de verificação falha o workflow. |
+| S2 (JS) | `eval`, `Function`, `vm` e `child_process` só são reportados se o argumento tiver origem externa visível (entrada da Action, ambiente, argumentos, rede, base64, arquivo), no texto ou na declaração da variável local, no mesmo escopo. Geradores de código de bibliotecas e `execSync(cmd)` com `cmd` montado só com literais deixam de aparecer. |
+
+**Efeito sobre os achados classificados à mão** (v1.2 para v1.3): conjunto novo, 4 de 21 falsos positivos restantes eliminados; primeiro conjunto, 25 de 36; verdadeiros positivos mantidos 44 de 44 e 92 de 92.
+
+**Custo de detecção:** `exec(x)` com `x` de origem desconhecida deixa de ser reportado em JS. Entre os achados classificados não havia verdadeiro positivo de S2 em JS (os 8 eram em bash). R3 com barreira falsa (ex.: job de verificação que não bloqueia) deixa de ser vista.
+
+**Ainda não tratado:** S3 (8 falsos positivos no conjunto novo: Action que envia a chave da API ao seu próprio serviço, `process.env` filtrado), R1 (julgamento de escopo por job) e S2 em bash (`bash -c "$ENTRADA"` cuja função declarada é executar o comando do usuário).
