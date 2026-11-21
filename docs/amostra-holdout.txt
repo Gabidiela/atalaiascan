@@ -1,0 +1,33 @@
+# Amostra da avaliação final (semanas 7 e 8). Critérios: docs/avaliacao-amostra.md
+# Gerada em 2026-11-21 com SEED=7, PER_BAND=10, PUSHED_SINCE=2025-11-13
+# Formato: owner/repo  # faixa de estrelas, linguagem, estrelas
+meilisearch/meilisearch-js  # 500..2000, TypeScript, 870 estrelas, 8 workflows
+brendanzab/codespan  # 500..2000, Rust, 1300 estrelas, 2 workflows
+datawhalechina/deep-learning-notes  # 500..2000, Python, 720 estrelas, 12 workflows
+notifme/notifme-sdk  # 500..2000, JavaScript, 1993 estrelas, 3 workflows
+pashagolub/pgxmock  # 500..2000, Go, 600 estrelas, 3 workflows
+schoero/eslint-plugin-better-tailwindcss  # 500..2000, TypeScript, 868 estrelas, 3 workflows
+quietvoid/dovi_tool  # 500..2000, Rust, 1049 estrelas, 2 workflows
+efroemling/ballistica  # 500..2000, Python, 720 estrelas, 7 workflows
+marin-community/levanter  # 500..2000, Python, 720 estrelas, 11 workflows
+guopenghui/obsidian-quiet-outline  # 500..2000, TypeScript, 600 estrelas, 2 workflows
+Flagsmith/flagsmith  # 2001..10000, Python, 7999 estrelas, 27 workflows
+gobwas/ws  # 2001..10000, Go, 6492 estrelas, 2 workflows
+tiajinsha/JKVideo  # 2001..10000, TypeScript, 4998 estrelas, 2 workflows
+hoowhoami/EchoMusic  # 2001..10000, TypeScript, 3969 estrelas, 5 workflows
+sierra-research/tau2-bench  # 2001..10000, Python, 2494 estrelas, 4 workflows
+OneKeyHQ/app-monorepo  # 2001..10000, TypeScript, 2487 estrelas, 37 workflows
+puppetlabs/puppet  # 2001..10000, Ruby, 7982 estrelas, 5 workflows
+sysadminsmedia/homebox  # 2001..10000, Go, 7929 estrelas, 13 workflows
+sa7mon/S3Scanner  # 2001..10000, Go, 3182 estrelas, 6 workflows
+maximhq/bifrost  # 2001..10000, Go, 9843 estrelas, 23 workflows
+mermaid-js/mermaid  # >10000, TypeScript, 91183 estrelas, 26 workflows
+garrytan/gstack  # >10000, TypeScript, 142222 estrelas, 36 workflows
+AlexxIT/go2rtc  # >10000, Go, 14701 estrelas, 3 workflows
+DIYgod/RSSHub  # >10000, TypeScript, 47128 estrelas, 21 workflows
+gravitl/netmaker  # >10000, Go, 11881 estrelas, 9 workflows
+twbs/bootstrap  # >10000, JavaScript, 175101 estrelas, 15 workflows
+n8n-io/n8n  # >10000, TypeScript, 211553 estrelas, 113 workflows
+career-ops-hq/career-ops  # >10000, JavaScript, 83966 estrelas, 30 workflows
+github/spec-kit  # >10000, Python, 150832 estrelas, 19 workflows
+you-dont-need/You-Dont-Need-Lodash-Underscore  # >10000, JavaScript, 19109 estrelas, 2 workflows

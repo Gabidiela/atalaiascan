@@ -3,6 +3,7 @@ package sast
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/Gabidiela/atalaiascan/internal/model"
@@ -28,6 +29,10 @@ var (
 		"python": true, "python3": true, "node": true, "perl": true, "ruby": true, "php": true,
 	}
 	// Prefixos que executam o comando seguinte.
+	sudoInterpreters = map[string]bool{
+		"sh": true, "bash": true, "zsh": true, "dash": true, "python": true, "python3": true,
+		"node": true, "perl": true, "ruby": true, "php": true,
+	}
 	wrappers = map[string]bool{"sudo": true, "env": true, "command": true, "exec": true, "nohup": true, "time": true, "nice": true}
 )
 
@@ -72,15 +77,6 @@ func (a *analysis) bash(root *sitter.Node) {
 		a.bashCommand(a.parseCommand(m["c"]))
 	}
 
-	for _, m := range a.matches(root, `[(simple_expansion (variable_name) @v) (expansion (variable_name) @v)] @e`) {
-		name := a.text(m["v"])
-		if sensitiveVarRe.MatchString(name) && !a.seen["S3var:"+name] {
-			a.seen["S3var:"+name] = true
-			a.add(m["e"], RuleSensitive, model.Low,
-				fmt.Sprintf("Acesso à variável sensível `%s`: confira se ela não é enviada para fora ou impressa", name))
-		}
-	}
-
 	for _, m := range a.matches(root, `(redirected_statement redirect: (file_redirect destination: (_) @dst)) @r`) {
 		a.envFileWrite(m["r"], a.text(m["dst"]))
 	}
@@ -95,8 +91,24 @@ func (a *analysis) bashCommand(c bashCommand) {
 		return strings.Join(parts, " ")
 	}()
 
-	if c.sudo {
-		a.add(c.node, RulePrivilege, model.Low, "Comando executado com `sudo` (privilégios de root no runner)")
+	// `sudo` sozinho é o modo normal de instalar pacotes num runner hospedado e
+	// não é reportado. Interessa o sudo que executa um script (`sudo python3 x.py`),
+	// que dá a ele privilégios de root.
+	if c.sudo && sudoInterpreters[c.name] && len(c.args) > 0 && !strings.HasPrefix(a.text(c.args[0]), "-") {
+		a.add(c.node, RulePrivilege, model.Low, "Script executado com `sudo` (privilégios de root no runner)")
+	}
+
+	// Variável sensível levada a um destino perigoso: impressa no log ou enviada
+	// a um servidor que não é confiável.
+	if names := a.sensitiveExpansions(c.args); len(names) > 0 {
+		switch {
+		case (c.name == "echo" || c.name == "printf") && a.printsToLog(c.node):
+			a.add(c.node, RuleSensitive, model.Medium,
+				fmt.Sprintf("Variável sensível `%s` impressa no log: o mascaramento do GitHub é fácil de contornar", names[0]))
+		case downloaders[c.name] && hasUntrustedURL(argText):
+			a.add(c.node, RuleSensitive, model.Medium,
+				fmt.Sprintf("Variável sensível `%s` enviada a um servidor que não é confiável", names[0]))
+		}
 	}
 
 	switch {
@@ -107,6 +119,8 @@ func (a *analysis) bashCommand(c bashCommand) {
 		sev, msg := model.Low, "Requisição externa com `"+c.name+"`: confira o destino e o uso da resposta"
 		if insecureURL(argText) {
 			sev, msg = model.Medium, "Requisição externa com `"+c.name+"` sem TLS (http://): o conteúdo pode ser adulterado no caminho"
+		} else if urls := urlRe.FindAllString(argText, -1); len(urls) > 0 && !hasUntrustedURL(argText) {
+			return // só a própria máquina e hospedagens conhecidas (GitHub, registros de pacotes)
 		}
 		a.add(c.node, RuleRequest, sev, msg)
 
@@ -156,9 +170,8 @@ func (a *analysis) bashCommand(c bashCommand) {
 
 	// Leitura da memória ou do ambiente de outros processos: técnica usada no
 	// comprometimento do tj-actions/changed-files para extrair segredos do runner.
-	if strings.Contains(argText, "Runner.Worker") || strings.Contains(argText, "/proc/") && strings.Contains(argText, "/mem") {
-		a.add(c.node, RuleSensitive, model.Critical,
-			"Leitura da memória do processo do runner: técnica usada para extrair segredos (caso tj-actions/changed-files)")
+	if strings.Contains(argText, "Runner.Worker") || runnerMemRe.MatchString(argText) {
+		a.add(c.node, RuleSensitive, model.Critical, runnerMemoryMsg)
 	} else if strings.Contains(argText, "/proc/") && strings.Contains(argText, "/environ") {
 		a.add(c.node, RuleSensitive, model.High, "Leitura do ambiente de outro processo via /proc: pode expor segredos")
 	}
@@ -226,6 +239,62 @@ func (a *analysis) containsDownloader(n *sitter.Node) bool {
 	return found
 }
 
+// Valores vindos da entrada da Action (variáveis INPUT_*, argumentos do script).
+var inputDerivedRe = regexp.MustCompile(`\$\{?(INPUT_\w+|[1-9@*])\}?`)
+
+// sensitiveExpansions devolve os nomes das variáveis sensíveis expandidas nos argumentos.
+func (a *analysis) sensitiveExpansions(args []*sitter.Node) []string {
+	var out []string
+	for _, arg := range args {
+		descendants(arg, func(n *sitter.Node) bool {
+			if n.Type() == "variable_name" {
+				if name := a.text(n); sensitiveVarRe.MatchString(name) {
+					out = append(out, name)
+				}
+			}
+			return true
+		})
+	}
+	return out
+}
+
+// printsToLog informa se a saída do comando vai para o log: não vai quando é
+// gravada em arquivo, passada a outro comando por um pipe ou capturada por
+// uma substituição de comando.
+func (a *analysis) printsToLog(n *sitter.Node) bool {
+	if a.redirectedToFile(n) {
+		return false
+	}
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		switch p.Type() {
+		case "command_substitution", "process_substitution":
+			return false
+		case "pipeline":
+			// só o último comando de um pipeline escreve no terminal
+			last := p.NamedChild(int(p.NamedChildCount()) - 1)
+			return last != nil && last.StartByte() <= n.StartByte() && n.EndByte() <= last.EndByte()
+		}
+	}
+	return true
+}
+
+// redirectedToFile informa se o comando grava a saída em um arquivo, e não no log.
+func (a *analysis) redirectedToFile(n *sitter.Node) bool {
+	p := n.Parent()
+	if p == nil || p.Type() != "redirected_statement" {
+		return false
+	}
+	for i := 0; i < int(p.NamedChildCount()); i++ {
+		if ch := p.NamedChild(i); ch.Type() == "file_redirect" {
+			t := a.text(ch)
+			if !strings.Contains(t, "&") && !strings.Contains(t, "/dev/stdout") && !strings.Contains(t, "/dev/stderr") && !strings.Contains(t, "/dev/null") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // envFileWrite reporta escrita em GITHUB_ENV ou GITHUB_PATH. stmt é o
 // comando completo (com heredoc, se houver), usado para ver o que é escrito.
 func (a *analysis) envFileWrite(stmt *sitter.Node, dst string) {
@@ -237,10 +306,14 @@ func (a *analysis) envFileWrite(stmt *sitter.Node, dst string) {
 				fmt.Sprintf("Define `%s` em GITHUB_ENV: altera o carregamento de código em todos os passos seguintes do job", v))
 			return
 		}
-		a.add(stmt, RuleEnvFile, model.Medium,
-			"Escrita em GITHUB_ENV: a variável vale para os passos seguintes; se o valor vier de entrada externa, permite injeção")
+		if inputDerivedRe.MatchString(body) {
+			a.add(stmt, RuleEnvFile, model.Medium,
+				"Escrita em GITHUB_ENV com valor vindo de entrada da Action: se contiver quebra de linha, permite definir outras variáveis")
+		}
 	case strings.Contains(dst, "GITHUB_PATH"):
-		a.add(stmt, RuleEnvFile, model.Medium,
-			"Escrita em GITHUB_PATH: o diretório passa a ter prioridade na busca de executáveis dos passos seguintes")
+		if inputDerivedRe.MatchString(body) {
+			a.add(stmt, RuleEnvFile, model.Medium,
+				"Escrita em GITHUB_PATH com diretório vindo de entrada da Action: ele passa a ter prioridade na busca de executáveis")
+		}
 	}
 }

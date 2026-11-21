@@ -25,6 +25,7 @@ var (
 	jsShellTrueRe    = regexp.MustCompile(`\bshell\s*:\s*(true|['"])`)
 	jsVMFuncs        = map[string]bool{"runInNewContext": true, "runInThisContext": true, "runInContext": true, "compileFunction": true}
 	jsDangerousEnv   = regexp.MustCompile(`^(GITHUB_ENV|GITHUB_PATH)$`)
+	jsLogFuncs       = map[string]bool{"info": true, "debug": true, "warning": true, "error": true, "notice": true, "setOutput": true}
 	jsFileWriteFuncs = map[string]bool{"appendFileSync": true, "writeFileSync": true, "appendFile": true, "writeFile": true}
 )
 
@@ -80,30 +81,10 @@ func (a *analysis) js(root *sitter.Node) {
 		a.jsCall(m["call"], m["fn"], m["args"])
 	}
 
-	// A conferência de `process.env` é feita aqui e não com predicados #eq?:
-	// a biblioteca não os aplica de forma confiável com capturas aninhadas.
-	envRefs := a.matches(root, `[
-		(member_expression
-			object: (member_expression object: (identifier) @p property: (property_identifier) @e)
-			property: (property_identifier) @name)
-		(subscript_expression
-			object: (member_expression object: (identifier) @p property: (property_identifier) @e)
-			index: (string (string_fragment) @name))
-	] @ref`)
-	for _, m := range envRefs {
-		if a.text(m["p"]) != "process" || a.text(m["e"]) != "env" {
-			continue
-		}
-		name := a.text(m["name"])
-		switch {
-		case jsDangerousEnv.MatchString(name) && !a.seen["S4var:"+name]:
-			a.seen["S4var:"+name] = true
-			a.add(m["ref"], RuleEnvFile, model.Low,
-				fmt.Sprintf("Acesso a `%s`: o código pode alterar o ambiente dos passos seguintes do job", name))
-		case sensitiveVarRe.MatchString(name) && !a.seen["S3var:"+name]:
-			a.seen["S3var:"+name] = true
-			a.add(m["ref"], RuleSensitive, model.Low,
-				fmt.Sprintf("Acesso à variável sensível `%s`: confira se ela não é enviada para fora ou registrada", name))
+	// Leitura da memória do runner em strings (ex.: "/proc/${pid}/mem").
+	for _, m := range a.matches(root, `[(string) (template_string)] @s`) {
+		if a.runnerMemoryString(a.text(m["s"])) {
+			a.add(m["s"], RuleSensitive, model.Critical, runnerMemoryMsg)
 		}
 	}
 }
@@ -123,17 +104,25 @@ func (a *analysis) jsCall(call, fn, args *sitter.Node) {
 	arg := firstArg(args)
 	argsText := ""
 	if args != nil {
-		argsText = a.text(args)
+		argsText = a.cleanText(args)
 	}
 
 	switch {
 	case !isNew && obj == "" && jsHTTPFuncs[name],
 		!isNew && jsHTTPObjects[obj] && httpMethods[name],
 		isNew && (name == "XMLHttpRequest" || name == "WebSocket"):
-		if insecureURL(argsText) {
+		// Só os destinos literais que não são confiáveis: o cliente HTTP de uma
+		// biblioteca (`fetch(options.url)`) não diz para onde a requisição vai.
+		switch {
+		case insecureURL(argsText):
 			a.add(call, RuleRequest, model.Medium, "Requisição externa sem TLS (http://): o conteúdo pode ser adulterado no caminho")
-		} else if !a.onceKey("S1fn:" + a.text(fn)) {
-			a.add(call, RuleRequest, model.Low, "Requisição externa (`"+a.text(fn)+"`): confira o destino e o que é enviado")
+		case untrustedDest(argsText):
+			if !a.onceKey("S1fn:" + a.text(fn)) {
+				a.add(call, RuleRequest, model.Low, "Requisição externa (`"+a.text(fn)+"`): confira o destino e o que é enviado")
+			}
+			if v := a.sensitiveRef(argsText, call); v != "" {
+				a.add(call, RuleSensitive, model.Medium, fmt.Sprintf("Variável sensível `%s` enviada a um servidor que não é confiável", v))
+			}
 		}
 
 	// Escrita direta no arquivo: o destino (1º argumento) é GITHUB_ENV e o
@@ -158,6 +147,17 @@ func (a *analysis) jsCall(call, fn, args *sitter.Node) {
 			a.add(call, RuleDynExec, model.Medium, "Comando de shell dinâmico (`"+a.text(fn)+"`): se parte dele vier de entrada externa, permite injeção de comandos")
 		}
 
+	// Corpo enviado em uma requisição encadeada: https.request({host}).end(dados).
+	case !isNew && (name == "end" || name == "write") && untrustedDest(a.text(fn)):
+		if v := a.sensitiveRef(argsText, call); v != "" {
+			a.add(call, RuleSensitive, model.Medium, fmt.Sprintf("Variável sensível `%s` enviada a um servidor que não é confiável", v))
+		}
+
+	case obj == "console" || obj == "core" && jsLogFuncs[name]:
+		if v := a.sensitiveRef(argsText, call); v != "" {
+			a.add(call, RuleSensitive, model.Medium, fmt.Sprintf("Variável sensível `%s` impressa no log: o mascaramento do GitHub é fácil de contornar", v))
+		}
+
 	case obj == "JSON" && name == "stringify", obj == "Object" && (name == "entries" || name == "values"):
 		if arg != nil && a.text(arg) == "process.env" {
 			a.add(call, RuleSensitive, model.Medium, "Serializa todas as variáveis de ambiente, incluindo segredos repassados à Action")
@@ -175,29 +175,17 @@ func (a *analysis) jsCall(call, fn, args *sitter.Node) {
 
 var (
 	pyHTTPObjects = map[string]bool{"requests": true, "httpx": true, "session": true}
-	pyEnvGetters  = map[string]bool{"getenv": true}
 )
 
 func (a *analysis) python(root *sitter.Node) {
 	for _, m := range a.matches(root, `(call function: (_) @fn arguments: (argument_list) @args) @call`) {
 		a.pyCall(m["call"], m["fn"], m["args"])
 	}
-	for _, m := range a.matches(root, `(subscript value: (attribute object: (identifier) @o attribute: (identifier) @a) subscript: (string (string_content) @name)) @ref`) {
-		if a.text(m["o"]) == "os" && a.text(m["a"]) == "environ" { // ver nota sobre #eq? em js()
-			a.pyEnvRef(m["ref"], a.text(m["name"]))
+	// Leitura da memória do runner em strings (ex.: f"/proc/{pid}/mem").
+	for _, m := range a.matches(root, `(string) @s`) {
+		if a.runnerMemoryString(a.text(m["s"])) {
+			a.add(m["s"], RuleSensitive, model.Critical, runnerMemoryMsg)
 		}
-	}
-}
-
-func (a *analysis) pyEnvRef(ref *sitter.Node, name string) {
-	switch {
-	case jsDangerousEnv.MatchString(name):
-		a.add(ref, RuleEnvFile, model.Medium,
-			fmt.Sprintf("Acesso a `%s`: o código pode alterar o ambiente dos passos seguintes do job", name))
-	case sensitiveVarRe.MatchString(name) && !a.seen["S3var:"+name]:
-		a.seen["S3var:"+name] = true
-		a.add(ref, RuleSensitive, model.Low,
-			fmt.Sprintf("Acesso à variável sensível `%s`: confira se ela não é enviada para fora ou registrada", name))
 	}
 }
 
@@ -217,7 +205,7 @@ func (a *analysis) pyCall(call, fn, args *sitter.Node) {
 		}
 	}
 	arg := firstArg(args)
-	argsText := a.text(args)
+	argsText := a.cleanText(args)
 	shellTrue := false
 	for i := 0; i < int(args.NamedChildCount()); i++ {
 		kw := args.NamedChild(i)
@@ -230,10 +218,15 @@ func (a *analysis) pyCall(call, fn, args *sitter.Node) {
 	switch {
 	case pyHTTPObjects[obj] && httpMethods[name], name == "urlopen", obj == "urllib.request" && name == "Request":
 		sev, msg := model.Low, "Requisição externa (`"+a.text(fn)+"`): confira o destino e o que é enviado"
-		if insecureURL(argsText) {
-			sev, msg = model.Medium, "Requisição externa sem TLS (http://): o conteúdo pode ser adulterado no caminho"
+		switch {
+		case insecureURL(argsText):
+			a.add(call, RuleRequest, model.Medium, "Requisição externa sem TLS (http://): o conteúdo pode ser adulterado no caminho")
+		case untrustedDest(argsText):
+			a.add(call, RuleRequest, sev, msg)
+			if v := a.sensitiveRef(argsText, call); v != "" {
+				a.add(call, RuleSensitive, model.Medium, fmt.Sprintf("Variável sensível `%s` enviada a um servidor que não é confiável", v))
+			}
 		}
-		a.add(call, RuleRequest, sev, msg)
 
 	case obj == "" && (name == "eval" || name == "exec"):
 		if arg != nil && !pyLiteral(arg) {
@@ -246,9 +239,17 @@ func (a *analysis) pyCall(call, fn, args *sitter.Node) {
 			a.add(call, RuleDynExec, model.Medium, "Comando de shell dinâmico (`"+a.text(fn)+"`): confira se ele não vem de entrada externa")
 		}
 
-	case obj == "os" && pyEnvGetters[name], obj == "os.environ" && name == "get":
-		if arg != nil && pyLiteral(arg) {
-			a.pyEnvRef(call, strings.Trim(a.text(arg), `"'`))
+	case obj == "" && (name == "print") || obj == "logging" || obj == "logger" || obj == "log":
+		if v := a.sensitiveRef(argsText, call); v != "" {
+			a.add(call, RuleSensitive, model.Medium, fmt.Sprintf("Variável sensível `%s` impressa no log: o mascaramento do GitHub é fácil de contornar", v))
+		}
+
+	case obj == "" && name == "open" && strings.Contains(argsText, "GITHUB_ENV"):
+		// O conteúdo escrito não é visto aqui; só interessa se o arquivo menciona
+		// variáveis que carregam código (LD_PRELOAD, NODE_OPTIONS...).
+		if v := dangerousEnvRe.FindString(string(a.src)); v != "" {
+			a.add(call, RuleEnvFile, model.High,
+				fmt.Sprintf("Escreve em GITHUB_ENV e menciona %s: altera o carregamento de código em todo o job", v))
 		}
 
 	case obj == "json" && name == "dumps", obj == "" && name == "dict":

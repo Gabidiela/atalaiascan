@@ -4,11 +4,13 @@ package sast
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/Gabidiela/atalaiascan/internal/model"
 
@@ -54,8 +56,11 @@ type Hit struct {
 	Evidence string // trecho de código
 }
 
-// Analyze analisa um trecho de código na linguagem indicada.
-func Analyze(lang Lang, src []byte) ([]Hit, error) {
+// Analyze analisa um trecho de código na linguagem indicada. Strings em base64
+// que decodificam para código também são analisadas (veja embedded).
+func Analyze(lang Lang, src []byte) ([]Hit, error) { return analyze(lang, src, 0) }
+
+func analyze(lang Lang, src []byte, depth int) ([]Hit, error) {
 	g := lang.grammar()
 	if g == nil {
 		return nil, fmt.Errorf("linguagem não suportada")
@@ -70,6 +75,7 @@ func Analyze(lang Lang, src []byte) ([]Hit, error) {
 	defer tree.Close()
 
 	a := &analysis{src: src, lang: lang, seen: map[string]bool{}}
+	a.findAliases(tree.RootNode())
 	switch lang {
 	case LangBash:
 		a.bash(tree.RootNode())
@@ -78,6 +84,7 @@ func Analyze(lang Lang, src []byte) ([]Hit, error) {
 	case LangPython:
 		a.python(tree.RootNode())
 	}
+	a.embedded(depth)
 	sort.SliceStable(a.hits, func(i, j int) bool {
 		if a.hits[i].Row != a.hits[j].Row {
 			return a.hits[i].Row < a.hits[j].Row
@@ -93,6 +100,16 @@ type analysis struct {
 	lang Lang
 	hits []Hit
 	seen map[string]bool // evita o mesmo achado duas vezes na mesma posição
+	// aliases: variáveis locais que recebem uma variável de ambiente sensível
+	// (`const t = process.env.GH_TOKEN`), para seguir o valor até um destino.
+	aliases []alias
+}
+
+// alias vale somente dentro do escopo (função ou arquivo) em que foi atribuído:
+// em código minificado, o mesmo nome curto é reutilizado em muitas funções.
+type alias struct {
+	name, env string
+	scope     *sitter.Node
 }
 
 func (a *analysis) text(n *sitter.Node) string { return n.Content(a.src) }
@@ -233,5 +250,250 @@ func MaskExpressions(src string) string {
 		}
 		i += end + 1
 	}
+	return string(b)
+}
+
+// --- Destinos de rede ---
+
+var (
+	urlRe = regexp.MustCompile("https?://[^\\s\"'`)<>]+")
+	// Hospedagens e registros de pacotes conhecidos. A requisição a eles é o uso
+	// normal de uma Action; o que merece atenção é o destino desconhecido.
+	trustedHostRe = regexp.MustCompile(`(?i)^(?:[a-z0-9-]+\.)*(?:github\.com|githubusercontent\.com|githubapp\.com|npmjs\.org|npmjs\.com|pypi\.org|pythonhosted\.org|rubygems\.org|crates\.io|ghcr\.io|docker\.io|golang\.org|go\.dev|maven\.org|nuget\.org)$`)
+)
+
+func hostOf(u string) string {
+	u = strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(u), "https://"), "http://")
+	if i := strings.IndexAny(u, "/:?#"); i >= 0 {
+		u = u[:i]
+	}
+	return u
+}
+
+// trustedURL informa se a URL aponta para a própria máquina ou para uma
+// hospedagem conhecida. Gists não contam: foram usados para distribuir código
+// malicioso no comprometimento do tj-actions/changed-files.
+func trustedURL(u string) bool {
+	h := hostOf(u)
+	switch h {
+	case "localhost", "127.0.0.1", "[::1]", "0.0.0.0":
+		return true
+	}
+	if strings.HasPrefix(h, "gist.") {
+		return false
+	}
+	return trustedHostRe.MatchString(h)
+}
+
+// hasUntrustedURL informa se o texto contém uma URL literal para um destino
+// que não é confiável.
+func hasUntrustedURL(s string) bool {
+	for _, u := range urlRe.FindAllString(s, -1) {
+		if !trustedURL(u) {
+			return true
+		}
+	}
+	return false
+}
+
+// --- Código embutido em base64 ---
+
+var b64Re = regexp.MustCompile("[\"'`]([A-Za-z0-9+/]{120,}={0,2})[\"'`]")
+
+var codeHintRe = regexp.MustCompile(`(?m)(^#!|\bimport \w|\bdef \w+\(|\brequire\(|\bfunction\b|\bcurl\b|\bwget\b|/proc/|\bsudo\b|\bsubprocess\b|\beval\b|\bexec\b|\bos\.|\bbash\b|\becho\b)`)
+
+// decodeCode decodifica uma string base64 e devolve o texto, se parecer código.
+func decodeCode(enc string) (string, bool) {
+	raw, err := base64.StdEncoding.DecodeString(enc)
+	if err != nil || len(raw) < 40 || len(raw) > 4<<20 || !utf8.Valid(raw) {
+		return "", false
+	}
+	printable := 0
+	for _, c := range raw {
+		if c == '\n' || c == '\r' || c == '\t' || (c >= 32 && c < 127) {
+			printable++
+		}
+	}
+	if float64(printable)/float64(len(raw)) < 0.95 || !codeHintRe.Match(raw) {
+		return "", false
+	}
+	return string(raw), true
+}
+
+// guessLang escolhe a linguagem de um código decodificado, pelo shebang ou
+// por palavras características.
+func guessLang(code string) Lang {
+	first, _, _ := strings.Cut(code, "\n")
+	switch {
+	case strings.HasPrefix(first, "#!") && strings.Contains(first, "python"):
+		return LangPython
+	case strings.HasPrefix(first, "#!") && strings.Contains(first, "node"):
+		return LangJS
+	case strings.HasPrefix(first, "#!"):
+		return LangBash
+	case regexp.MustCompile(`(?m)^\s*(import \w|from \w+ import|def \w+\()`).MatchString(code):
+		return LangPython
+	case strings.Contains(code, "require(") || strings.Contains(code, "=>") || strings.Contains(code, "function"):
+		return LangJS
+	}
+	return LangBash
+}
+
+// embedded analisa o código escondido em strings base64 (ex.: um script que o
+// shell decodifica com `base64 -d` e executa). Os achados ficam na posição da
+// string codificada, pois o texto decodificado não existe no arquivo.
+func (a *analysis) embedded(depth int) {
+	if depth >= 2 {
+		return
+	}
+	for _, m := range b64Re.FindAllSubmatchIndex(a.src, -1) {
+		code, ok := decodeCode(string(a.src[m[2]:m[3]]))
+		if !ok {
+			continue
+		}
+		hits, err := analyze(guessLang(code), []byte(code), depth+1)
+		if err != nil || len(hits) == 0 {
+			continue
+		}
+		row := strings.Count(string(a.src[:m[2]]), "\n")
+		col := m[2] - (strings.LastIndex(string(a.src[:m[2]]), "\n") + 1)
+		for _, h := range hits {
+			key := fmt.Sprintf("b64:%s:%d:%d:%s", h.RuleID, row, col, h.Message)
+			if a.seen[key] {
+				continue
+			}
+			a.seen[key] = true
+			a.hits = append(a.hits, Hit{
+				RuleID: h.RuleID, Severity: h.Severity,
+				Message: "[código embutido em base64] " + h.Message,
+				Row:     row, Col: col, Evidence: h.Evidence,
+			})
+		}
+	}
+}
+
+// --- Leitura da memória do runner ---
+
+// runnerMemRe casa o acesso à memória de outro processo: /proc/<pid>/mem ou
+// /proc/<pid>/maps (e não /proc/meminfo).
+var runnerMemRe = regexp.MustCompile("/proc/[^\\s\"'`]*/(?:mem|maps)\\b")
+
+// runnerMemoryString informa se a string literal indica leitura da memória do
+// processo do runner (técnica do ataque ao tj-actions). O nome Runner.Worker
+// sozinho não basta: ferramentas legítimas o citam (o CodeQL instrumenta o
+// Runner.Worker.exe); só conta junto de acesso a /proc no mesmo código.
+func (a *analysis) runnerMemoryString(s string) bool {
+	if runnerMemRe.MatchString(s) {
+		return true
+	}
+	return strings.Contains(s, "Runner.Worker") && strings.Contains(string(a.src), "/proc")
+}
+
+const runnerMemoryMsg = "Leitura da memória do processo do runner: técnica usada para extrair segredos (caso tj-actions/changed-files)"
+
+// --- Variáveis de ambiente sensíveis levadas a um destino ---
+
+var (
+	jsEnvRe    = regexp.MustCompile(`process\.env(?:\.|\[\s*['"])([A-Za-z0-9_]+)`)
+	pyEnvRe    = regexp.MustCompile(`os\.(?:environ\s*\[\s*|environ\.get\(\s*|getenv\(\s*)['"]([A-Za-z0-9_]+)`)
+	hostPropRe = regexp.MustCompile(`\b(?:host|hostname)\s*:\s*['"]([^'"]+)['"]`)
+)
+
+func (a *analysis) envRegexp() *regexp.Regexp {
+	if a.lang == LangPython {
+		return pyEnvRe
+	}
+	return jsEnvRe
+}
+
+// sensitiveEnvName devolve a primeira variável de ambiente sensível lida no
+// texto. Variáveis internas do runner (ACTIONS_*) são lidas pelas bibliotecas
+// @actions/* e não contam.
+func (a *analysis) sensitiveEnvName(text string) string {
+	for _, m := range a.envRegexp().FindAllStringSubmatch(text, -1) {
+		if sensitiveVarRe.MatchString(m[1]) && !strings.HasPrefix(m[1], "ACTIONS_") {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+// findAliases registra as variáveis locais que recebem uma variável sensível,
+// com o escopo em que valem.
+func (a *analysis) findAliases(root *sitter.Node) {
+	var query string
+	var scopeTypes map[string]bool
+	switch a.lang {
+	case LangJS, LangTS:
+		query = `(variable_declarator name: (identifier) @n value: (_) @v)`
+		scopeTypes = map[string]bool{"statement_block": true, "program": true}
+	case LangPython:
+		query = `(assignment left: (identifier) @n right: (_) @v)`
+		scopeTypes = map[string]bool{"block": true, "module": true}
+	default:
+		return
+	}
+	for _, m := range a.matches(root, query) {
+		name := a.text(m["n"])
+		env := a.sensitiveEnvName(a.text(m["v"]))
+		if env == "" || len(name) < 3 { // nomes de 1-2 letras: código minificado
+			continue
+		}
+		scope := m["n"].Parent()
+		for scope != nil && !scopeTypes[scope.Type()] {
+			scope = scope.Parent()
+		}
+		if scope != nil {
+			a.aliases = append(a.aliases, alias{name: name, env: env, scope: scope})
+		}
+	}
+}
+
+// sensitiveRef devolve o nome da primeira variável de ambiente sensível usada
+// no texto da chamada `at`, diretamente ou por uma variável local que a
+// recebeu no mesmo escopo; "" se nenhuma.
+func (a *analysis) sensitiveRef(text string, at *sitter.Node) string {
+	if v := a.sensitiveEnvName(text); v != "" {
+		return v
+	}
+	for _, al := range a.aliases {
+		if at.StartByte() < al.scope.StartByte() || at.EndByte() > al.scope.EndByte() {
+			continue
+		}
+		if regexp.MustCompile(`\b` + regexp.QuoteMeta(al.name) + `\b`).MatchString(text) {
+			return al.env
+		}
+	}
+	return ""
+}
+
+// untrustedDest informa se o texto de uma chamada de rede aponta para um
+// destino literal que não é confiável: uma URL ou a opção host/hostname.
+func untrustedDest(text string) bool {
+	if hasUntrustedURL(text) {
+		return true
+	}
+	for _, m := range hostPropRe.FindAllStringSubmatch(text, -1) {
+		if !trustedURL("https://" + m[1]) {
+			return true
+		}
+	}
+	return false
+}
+
+// cleanText devolve o texto do nó sem os comentários (trocados por espaços): uma
+// URL citada em um comentário não é um destino de rede.
+func (a *analysis) cleanText(n *sitter.Node) string {
+	b := []byte(a.text(n))
+	base := n.StartByte()
+	descendants(n, func(c *sitter.Node) bool {
+		if c.Type() == "comment" {
+			for i := c.StartByte(); i < c.EndByte() && int(i-base) < len(b); i++ {
+				b[i-base] = ' '
+			}
+			return false
+		}
+		return true
+	})
 	return string(b)
 }

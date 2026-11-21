@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/Gabidiela/atalaiascan/internal/model"
 
@@ -61,13 +62,23 @@ type Job struct {
 	// SecretsInherit indica `secrets: inherit` em uma chamada de workflow reutilizável.
 	SecretsInherit bool
 	Steps          []*Step
+	// Needs lista os jobs dos quais este depende (`needs:`).
+	Needs []string
+	// Environment é o ambiente de implantação do job (`environment:`), que pode
+	// exigir aprovação manual antes da execução. Vazio quando não há.
+	Environment string
 }
 
 // Workflow é a estrutura navegável de um arquivo de workflow.
 type Workflow struct {
-	File        string
-	Name        string
-	Triggers    []Trigger
+	File     string
+	Name     string
+	Triggers []Trigger
+	// InputTypes guarda o tipo declarado de cada input de `workflow_dispatch` e
+	// `workflow_call` (boolean, number, choice, environment, string), com o nome
+	// em minúsculas. Se o mesmo nome tem tipos diferentes nos dois gatilhos,
+	// vale o menos restrito (string).
+	InputTypes  map[string]string
 	Permissions *Permissions // nil quando o workflow não define permissions
 	Env         []KV
 	Jobs        []*Job
@@ -105,6 +116,7 @@ func Parse(file string, data []byte) (*Workflow, error) {
 		File:        file,
 		Name:        scalar(get(root, "name")),
 		Triggers:    parseTriggers(get(root, "on")),
+		InputTypes:  parseInputTypes(get(root, "on")),
 		Permissions: parsePermissions(get(root, "permissions")),
 		Env:         keyValues(get(root, "env")),
 	}
@@ -142,6 +154,31 @@ func parseTriggers(n *yaml.Node) []Trigger {
 	return nil
 }
 
+// parseInputTypes extrai o tipo dos inputs declarados em `on.workflow_dispatch`
+// e `on.workflow_call`. Inputs sem `type` são texto (string).
+func parseInputTypes(on *yaml.Node) map[string]string {
+	out := map[string]string{}
+	for _, trig := range []string{"workflow_dispatch", "workflow_call"} {
+		for _, in := range fields(get(deref(on), trig)) {
+			if in.key.Value != "inputs" {
+				continue
+			}
+			for _, f := range fields(in.val) {
+				typ := strings.ToLower(scalar(get(f.val, "type")))
+				if typ == "" {
+					typ = "string"
+				}
+				name := strings.ToLower(f.key.Value)
+				if old, ok := out[name]; ok && old != typ {
+					typ = "string" // tipos diferentes: vale o menos restrito
+				}
+				out[name] = typ
+			}
+		}
+	}
+	return out
+}
+
 func parsePermissions(n *yaml.Node) *Permissions {
 	n = deref(n)
 	if n == nil {
@@ -170,6 +207,24 @@ func parseJob(key, n *yaml.Node) *Job {
 		j.Uses = &ref
 	}
 	j.SecretsInherit = scalar(get(n, "secrets")) == "inherit"
+	switch nd := deref(get(n, "needs")); {
+	case nd == nil:
+	case nd.Kind == yaml.ScalarNode:
+		j.Needs = []string{nd.Value}
+	case nd.Kind == yaml.SequenceNode:
+		for _, c := range nd.Content {
+			if v := scalar(c); v != "" {
+				j.Needs = append(j.Needs, v)
+			}
+		}
+	}
+	if env := deref(get(n, "environment")); env != nil {
+		if env.Kind == yaml.ScalarNode {
+			j.Environment = env.Value
+		} else if name := scalar(get(env, "name")); name != "" {
+			j.Environment = name
+		}
+	}
 	if steps := deref(get(n, "steps")); steps != nil && steps.Kind == yaml.SequenceNode {
 		for _, s := range steps.Content {
 			j.Steps = append(j.Steps, parseStep(s))

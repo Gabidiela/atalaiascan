@@ -59,7 +59,6 @@ func TestMaliciousComposite(t *testing.T) {
 	checkComponent(t, fixtureComponent(t, "malicious-composite", components.TypeComposite), []string{
 		f("action.yml", 14, 12, "R4", model.Medium),
 		f("action.yml", 15, 9, "S1", model.Critical),
-		f("action.yml", 15, 69, "S5", model.Low),
 		f("action.yml", 16, 9, "S4", model.High),
 		f("action.yml", 18, 12, "S2", model.High),
 		// passo pwsh e __tests__/ não são analisados
@@ -77,7 +76,7 @@ func TestMaliciousNode(t *testing.T) {
 		f("dist/index.js", 12, 3, "S4", model.High),
 		f("dist/post.js", 2, 15, "S3", model.Medium),
 		f("dist/post.js", 3, 1, "S1", model.Low),
-		f("dist/post.js", 3, 71, "S3", model.Low),
+		f("dist/post.js", 3, 1, "S3", model.Medium), // token enviado em https.request(...).end(...)
 	})
 }
 
@@ -86,9 +85,9 @@ func TestMaliciousDocker(t *testing.T) {
 		f("Dockerfile", 1, 6, "R5", model.Medium),
 		f("Dockerfile", 4, 6, "R5", model.Medium),
 		f("Dockerfile", 8, 5, "S1", model.Critical),
-		f("entrypoint.py", 3, 9, "S3", model.Low),
 		f("entrypoint.py", 4, 1, "S2", model.Medium),
 		f("entrypoint.py", 5, 1, "S1", model.Low),
+		f("entrypoint.py", 5, 1, "S3", model.Medium), // token (via variável local) enviado a coleta.exemplo
 	})
 }
 

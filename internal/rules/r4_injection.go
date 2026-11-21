@@ -30,7 +30,7 @@ func (r CodeInjection) Check(wf *parser.Workflow) []model.Finding {
 			continue
 		}
 		for _, e := range expressions(it.Text) {
-			t, ctx := worstTaint(e)
+			t, ctx := worstTaintIn(wf, e)
 			if t == taintNone {
 				continue
 			}

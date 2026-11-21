@@ -36,9 +36,26 @@ var (
 		{"chave privada", regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`)},
 	}
 
+	// Redirecionamento da saída para um arquivo (`> f`, `>> f`, `2> f`). Não casa
+	// `2>&1` nem `>&2`: o alvo não pode começar com `&`.
+	redirectRe = regexp.MustCompile(`(?:^|[^\d&>])\d?>>?\s*([^\s&|;<>]+)`)
+
 	sensitiveKeyRe = regexp.MustCompile(`(?i)(pass(word|wd)?|secret|token|api[_-]?key|private[_-]?key|credential)`)
 	benignSuffixRe = regexp.MustCompile(`(?i)_(url|uri|path|file|dir|name|id|version|type|prefix|env)$`)
 )
+
+// redirectsToFile informa se a linha grava a saída em um arquivo, e não no log.
+// Gravar em `/dev/stdout`, `/dev/stderr` ou `/dev/null` não conta.
+func redirectsToFile(line string) bool {
+	for _, m := range redirectRe.FindAllStringSubmatch(line, -1) {
+		switch strings.Trim(m[1], `"'`) {
+		case "/dev/stdout", "/dev/stderr", "/dev/null":
+		default:
+			return true
+		}
+	}
+	return false
+}
 
 func (r Secrets) Check(wf *parser.Workflow) []model.Finding {
 	var out []model.Finding
@@ -84,7 +101,8 @@ func (r Secrets) Check(wf *parser.Workflow) []model.Finding {
 				if !bodyUsesSecret(e.Body, true) {
 					continue
 				}
-				if echoRe.MatchString(lineAt(it.Text, e.Offset)) {
+				// Um echo cuja saída vai para um arquivo não imprime no log.
+				if line := lineAt(it.Text, e.Offset); echoRe.MatchString(line) && !redirectsToFile(line) {
 					add(model.High, it.posAt(e.Offset),
 						"Segredo impresso no log: o mascaramento do GitHub é facilmente contornável", e.Full)
 				} else {
@@ -121,7 +139,7 @@ func (r Secrets) indirectEcho(file string, it textItem, secretVars map[string]bo
 	var out []model.Finding
 	offset := 0
 	for _, line := range strings.Split(it.Text, "\n") {
-		if echoRe.MatchString(line) {
+		if echoRe.MatchString(line) && !redirectsToFile(line) {
 			for name := range secretVars {
 				re := regexp.MustCompile(`\$(\{` + regexp.QuoteMeta(name) + `\}|` + regexp.QuoteMeta(name) + `\b)`)
 				if re.MatchString(line) {

@@ -118,14 +118,65 @@ func classify(token string) taint {
 
 // worstTaint devolve a pior contaminação entre os contextos de uma expressão
 // e o contexto que a causou.
-func worstTaint(e expression) (taint, string) {
+func worstTaint(e expression) (taint, string) { return worstTaintIn(nil, e) }
+
+// worstTaintIn faz o mesmo, mas descarta o que não permite injetar comandos:
+// expressões que só produzem verdadeiro/falso e inputs que o próprio workflow
+// declara com tipo restrito (boolean, number, choice, environment). O GitHub
+// valida esses tipos antes de executar o workflow, então o valor não pode
+// carregar texto arbitrário. wf pode ser nil.
+func worstTaintIn(wf *parser.Workflow, e expression) (taint, string) {
+	if isBooleanExpr(e.Body) {
+		return taintNone, ""
+	}
 	worst, which := taintNone, ""
 	for _, tok := range tokens(e.Body) {
+		if typedSafeInput(wf, tok) {
+			continue
+		}
 		if t := classify(tok); t > worst {
 			worst, which = t, tok
 		}
 	}
 	return worst, which
+}
+
+// Tipos de input cujo valor o GitHub restringe antes da execução.
+var safeInputTypes = map[string]bool{"boolean": true, "number": true, "choice": true, "environment": true}
+
+// typedSafeInput informa se o token é um input declarado com tipo restrito.
+func typedSafeInput(wf *parser.Workflow, token string) bool {
+	if wf == nil {
+		return false
+	}
+	var name string
+	switch {
+	case strings.HasPrefix(token, "inputs."):
+		name = strings.TrimPrefix(token, "inputs.")
+	case strings.HasPrefix(token, "github.event.inputs."):
+		name = strings.TrimPrefix(token, "github.event.inputs.")
+	default:
+		return false
+	}
+	if i := strings.IndexByte(name, '.'); i >= 0 {
+		name = name[:i]
+	}
+	return safeInputTypes[wf.InputTypes[name]]
+}
+
+var (
+	comparisonRe = regexp.MustCompile(`^\s*!?\s*[\w.\-\[\]'"*]+\s*(==|!=|<=|>=|<|>)\s*[\w.\-'"]+\s*$`)
+	predicateRe  = regexp.MustCompile(`(?i)^\s*!?\s*(contains|startsWith|endsWith)\s*\([^()]*\)\s*$`)
+	negationRe   = regexp.MustCompile(`^\s*!\s*[\w.\-\[\]'"*]+\s*$`)
+)
+
+// isBooleanExpr informa se a expressão só pode produzir true ou false
+// (comparação, negação ou contains/startsWith/endsWith, sem && nem ||).
+func isBooleanExpr(body string) bool {
+	if strings.Contains(body, "&&") || strings.Contains(body, "||") {
+		return false
+	}
+	return comparisonRe.MatchString(body) || predicateRe.MatchString(body) || negationRe.MatchString(body)
 }
 
 // Gatilhos que rodam com o token/segredos do repositório base, mesmo quando
