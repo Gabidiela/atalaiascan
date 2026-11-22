@@ -44,14 +44,14 @@ var (
 	benignSuffixRe = regexp.MustCompile(`(?i)[_-](url|uri|path|file|dir|name|id|version|type|prefix|env|env-var|env_var|var|variable)$`)
 	// Valor que é o nome de outra variável de ambiente (MAVEN_GPG_PASSPHRASE) ou um
 	// marcador de exemplo, e não uma credencial.
-	envNameValueRe   = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$`)
-	placeholderValRe = regexp.MustCompile(`(?i)^(placeholder|changeme|change-me|dummy|example|sample|fake|test|testing|todo|xxx+|\*+|<.*>|your[-_ ].*|none|null)$`)
+	envNameValueRe   = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+(,[A-Z][A-Z0-9]*(_[A-Z0-9]+)+)*$`) // um nome ou uma lista deles (GH_AW_SECRET_NAMES)
+	placeholderValRe = regexp.MustCompile(`(?i)^(placeholder|changeme|change-me|dummy|example|sample|fake|test|testing|todo|xxx+|\*+|<.*>|your[-_ ].*|none|null|no-authentication|anonymous)$`)
 	// Valor sintético de CI: algum segmento (separado por `-`, `_` ou `.`) é
 	// test, fake, dummy, mock etc. (`test-whisperx-secret`, `vercel_..._fake_build_only`).
 	syntheticValRe = regexp.MustCompile(`(?i)(^|[-_.])(test|testing|fake|dummy|mock|example|sample|placeholder|changeme)([-_.]|$)`)
 	// `echo "$SEGREDO" | gpg --import`: a saída do echo vai ao stdin do comando
 	// seguinte, não ao log. Só vale para consumidores que não repetem a entrada.
-	pipedToSinkRe = regexp.MustCompile(`^\s*echo\b[^|]*\|\s*(sudo\s+)?(gpg|gpg2|docker|podman|buildah|skopeo|ssh-add|kubectl|gh|cosign|oras|crane|age|openssl|keytool|security|git|helm|twine|npm|az|gcloud|aws|vault)\b`)
+	pipedToSinkRe = regexp.MustCompile(`^\s*(echo|printf)\b[^|]*\|\s*(sudo\s+)?(npx|pnpx|bunx|wrangler|gpg|gpg2|docker|podman|buildah|skopeo|ssh-add|kubectl|gh|cosign|oras|crane|age|openssl|keytool|security|git|helm|twine|npm|az|gcloud|aws|vault)\b`)
 )
 
 // redirectsToFile informa se a linha grava a saída em um arquivo, e não no log.

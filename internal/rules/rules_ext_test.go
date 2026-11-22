@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Gabidiela/atalaiascan/internal/model"
@@ -403,5 +404,52 @@ func TestPermissionsAttentionCategory(t *testing.T) {
 	scope := Permissions{}.Check(parse(t, "on: push\npermissions:\n  issues: write\njobs:\n  b:\n    runs-on: x\n    steps:\n      - run: echo\n"))
 	if len(scope) != 1 || !scope[0].Attention {
 		t.Errorf("escopo write: %+v, quer 1 ponto de atenção", scope)
+	}
+}
+
+func TestPinnedContainerImages(t *testing.T) {
+	const head = "on: push\njobs:\n  b:\n    runs-on: x\n"
+	cases := []struct {
+		name, src string
+		want      int
+	}{
+		{"container por tag", head + "    container: node:20\n    steps:\n      - run: echo\n", 1},
+		{"container com image por tag", head + "    container:\n      image: ghcr.io/org/img:1.2\n    steps:\n      - run: echo\n", 1},
+		{"container com digest", head + "    container: node:20@sha256:" + strings.Repeat("a", 64) + "\n    steps:\n      - run: echo\n", 0},
+		{"serviço por tag", head + "    services:\n      db:\n        image: postgres:16\n    steps:\n      - run: echo\n", 1},
+		{"imagem por expressão não é avaliada", head + "    container: ${{ matrix.image }}\n    steps:\n      - run: echo\n", 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := PinnedActions{}.Check(parse(t, tc.src))
+			if len(got) != tc.want {
+				t.Fatalf("achados = %d, quer %d: %+v", len(got), tc.want, got)
+			}
+		})
+	}
+}
+
+func TestInjectionRefName(t *testing.T) {
+	src := "on: push\njobs:\n  b:\n    runs-on: x\n    steps:\n      - run: echo ${{ github.ref_name }}\n"
+	got := CodeInjection{}.Check(parse(t, src))
+	if len(got) != 1 {
+		t.Fatalf("achados = %d, quer 1 (nome de branch/tag é controlado por quem faz o push): %+v", len(got), got)
+	}
+}
+
+func TestSecretsGeneratedAndPiped(t *testing.T) {
+	src := func(kv string) string {
+		return "on: push\njobs:\n  b:\n    runs-on: x\n    steps:\n      - uses: actions/setup-java@v4\n        with:\n          " + kv + "\n"
+	}
+	for _, kv := range []string{"github-token: no-authentication", "secret-names: GH_AW_SECRET_A,GH_AW_SECRET_B"} {
+		if got := (Secrets{}).Check(parse(t, src(kv))); len(got) != 0 {
+			t.Errorf("%q: achados = %+v, quer 0", kv, got)
+		}
+	}
+	wf := "on: push\njobs:\n  b:\n    runs-on: x\n    steps:\n      - run: printf '%s' \"${K}\" | npx wrangler secret put X\n        env:\n          K: ${{ secrets.KEY }}\n"
+	for _, f := range (Secrets{}).Check(parse(t, wf)) {
+		if f.Severity == model.High {
+			t.Errorf("printf para pipe não imprime no log: %+v", f)
+		}
 	}
 }

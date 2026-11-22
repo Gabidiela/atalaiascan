@@ -94,7 +94,7 @@ var untrustedContexts = []string{
 
 var (
 	untrustedRes []*regexp.Regexp
-	inputRe      = regexp.MustCompile(`^(inputs|github\.event\.inputs|github\.event\.client_payload)\.[^.]`)
+	inputRe      = regexp.MustCompile(`^((inputs|github\.event\.inputs|github\.event\.client_payload)\.[^.]|github\.ref_name$)`)
 )
 
 func init() {

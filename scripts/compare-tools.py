@@ -36,7 +36,7 @@ SCORECARD = {"Token-Permissions": "permissoes", "Dangerous-Workflow": "gatilho-p
              "Pinned-Dependencies": "pinagem"}
 CATS = ["permissoes", "segredos", "gatilho-privilegiado", "injecao", "pinagem", "env-file"]
 LINE_FREE = {"permissoes"}  # coincidência por arquivo
-WINDOW = {"injecao": 5, "env-file": 5}  # linha do passo vs linha da expressão no bloco `run`
+WINDOW = {"injecao": 10, "env-file": 10}  # linha do passo vs linha da expressão no bloco `run`
 
 
 def rel(path):

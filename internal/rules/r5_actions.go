@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/Gabidiela/atalaiascan/internal/model"
 	"github.com/Gabidiela/atalaiascan/internal/parser"
@@ -20,6 +21,7 @@ var versionTagRe = regexp.MustCompile(`^v?\d+(\.\d+)*$`)
 func (r PinnedActions) Check(wf *parser.Workflow) []model.Finding {
 	var out []model.Finding
 	for _, j := range wf.Jobs {
+		out = append(out, checkImages(wf.File, j)...)
 		if j.Uses != nil {
 			out = append(out, CheckPinned(wf.File, *j.Uses)...)
 		}
@@ -63,4 +65,26 @@ func CheckPinned(file string, ref model.ActionRef) []model.Finding {
 		f.Message = fmt.Sprintf("Action referenciada pela branch/ref `%s`, que muda a cada commit; fixe o SHA completo", ref.Ref)
 	}
 	return []model.Finding{f}
+}
+
+// checkImages avalia as imagens de `container:` e `services:` do job: sem
+// digest (@sha256:...) a tag pode ser movida. Imagens montadas com expressão
+// não são avaliadas.
+func checkImages(file string, j *parser.Job) []model.Finding {
+	var out []model.Finding
+	for _, img := range j.Images {
+		if strings.Contains(img.Ref, "${{") || strings.Contains(img.Ref, "@sha256:") {
+			continue
+		}
+		out = append(out, model.Finding{
+			RuleID:    PinnedActions{}.ID(),
+			Severity:  model.Medium,
+			Message:   fmt.Sprintf("Imagem de contêiner (`%s`) referenciada por tag em vez de digest (@sha256:...)", img.Where),
+			File:      file,
+			Pos:       img.Pos,
+			Evidence:  img.Where + ": " + img.Ref,
+			Reference: "CICD-SEC-3",
+		})
+	}
+	return out
 }

@@ -70,6 +70,15 @@ type Job struct {
 	Environment string
 	// If é a condição `if:` do job.
 	If string
+	// Images são as imagens de contêiner do job (`container:` e `services:`).
+	Images []Image
+}
+
+// Image é uma imagem de contêiner declarada em `container:` ou `services:`.
+type Image struct {
+	Ref   string
+	Pos   model.Pos
+	Where string // "container" ou "services.<nome>"
 }
 
 // Workflow é a estrutura navegável de um arquivo de workflow.
@@ -227,6 +236,20 @@ func parseJob(key, n *yaml.Node) *Job {
 			j.Environment = env.Value
 		} else if name := scalar(get(env, "name")); name != "" {
 			j.Environment = name
+		}
+	}
+	if c := deref(get(n, "container")); c != nil {
+		if c.Kind == yaml.ScalarNode {
+			j.Images = append(j.Images, Image{Ref: c.Value, Pos: pos(c), Where: "container"})
+		} else if img := get(c, "image"); img != nil && scalar(img) != "" {
+			j.Images = append(j.Images, Image{Ref: scalar(img), Pos: pos(img), Where: "container"})
+		}
+	}
+	if sv := deref(get(n, "services")); sv != nil && sv.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(sv.Content); i += 2 {
+			if img := get(deref(sv.Content[i+1]), "image"); img != nil && scalar(img) != "" {
+				j.Images = append(j.Images, Image{Ref: scalar(img), Pos: pos(img), Where: "services." + sv.Content[i].Value})
+			}
 		}
 	}
 	if steps := deref(get(n, "steps")); steps != nil && steps.Kind == yaml.SequenceNode {

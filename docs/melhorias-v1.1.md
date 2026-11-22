@@ -161,3 +161,18 @@ Efeitos: seções separadas no terminal; campo `category` e `summary.by_category
 Justificativa pelos dados do holdout 4 (v1.5, 69 linhas revisadas): nos pontos de atenção, 0 verdadeiros em 13 (12 falsos positivos e 1 indeterminado); em R1, todos os verdadeiros eram "sem `permissions`" (7/7) e todos os falsos positivos eram escrita em escopo específico (5/5). Rebaixar a R1 inteira esconderia os casos certos, por isso a divisão é por tipo de mensagem. R3 sem barreira aparente continua achado.
 
 Os conjuntos validados continuam comparáveis: o conjunto de resultados é o mesmo, só reclassificado.
+
+## v1.6.1 — ajustes após a comparação com outras ferramentas
+
+Origem: a validação comparativa do holdout 5 (`docs/comparacao-ferramentas.md`).
+
+| Regra | Mudança | Motivo |
+|---|---|---|
+| R5 | Passa a avaliar `container:` e `services.*.image` (imagem sem digest `@sha256:`; imagens com expressão `${{ }}` não são avaliadas) | 3 verdadeiros que o zizmor achou e a R5 não inspecionava |
+| R2 | Lista de nomes de variáveis (`GH_AW_SECRET_NAMES`) e valores `no-authentication`/`anonymous` não são credencial; `printf ... \| npx/wrangler ...` não imprime no log | Falsos positivos dos `.lock.yml` do gh-aw e do `wrangler secret put` |
+| R4 | `github.ref_name` é entrada controlável por quem faz o push (mesma classe de `inputs.*`) | Contexto que o zizmor reporta e a R4 ignorava; não veio de rotulagem manual |
+| comparação | Janela de pareamento na injeção sobe de 5 para 10 linhas | Mesmo achado apontado em linhas diferentes do mesmo bloco `run` |
+
+Verificação nos conjuntos rotulados (v1.5.1 → v1.6.1): verdadeiros positivos mantidos 45/45, 56/56, 44/44 e 92/92. Volume: +2% (holdout 4), +3% (holdout 3), +2% (holdout 1) e +1% (desenvolvimento), quase todo de R5 (imagens) e R4 (`ref_name`). **Esses achados novos de R4 e R5 não foram validados à mão.**
+
+No holdout 5, dos 11 falsos positivos rotulados do atalaiascan nos exclusivos, 7 deixam de ser reportados e nenhum dos 10 verdadeiros se perde. Como os ajustes saíram deste conjunto, ele deixa de servir como medida independente.
