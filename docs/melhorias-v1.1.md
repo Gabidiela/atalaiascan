@@ -129,3 +129,20 @@ A validação da v1.4 em 30 repositórios novos (83 achados, `results/holdout3-v
 - Sem URL literal, um `curl "$URL"` deixa de aparecer na S1 (perda de detecção por escolha).
 - A R3 segue com 4 de 4 reportados como falso positivo: são barreiras aparentes (severidade baixa), que a análise estática não consegue confirmar.
 - O achado de R4 em `coverallsapp/github-action` (linha 375) permanece porque o mesmo passo contém outra interpolação, `inputs.files`, que é um padrão de injeção real. A classificação da linha avaliou só o idioma de `--measure`.
+
+## v1.5.1 — correções pontuais após a validação do quarto conjunto
+
+Correções determinísticas dos falsos positivos do conjunto holdout 4 (30 repositórios, validação manual da v1.5):
+
+| Regra | Falso positivo | Correção |
+|---|---|---|
+| R2 | Valores sintéticos de CI (`test-whisperx-secret`, `vercel_blob_rw_ci_fake_build_only`) | Valor com segmento `test`, `fake`, `dummy`, `mock`, `example`, `sample` etc. não é credencial |
+| R2 | `echo "$CHAVE" \| gpg --import` | Echo com pipe para um consumidor que não repete a entrada (gpg, docker, ssh-add, ...) não imprime no log |
+| S2 | `eval \`ssh-agent\`` | Idioma de inicialização com comando conhecido e sem expansão variável (ssh-agent, dircolors, pyenv, direnv, brew, ...) |
+| S2 | `execSync(inputs.on_retry_command)` em `nick-fields/retry` | Entrada da própria Action chamada `*command*`/`*cmd*` é o propósito declarado; o controle fica com o workflow chamador (R4) |
+| S3 | `missing_secret` guarda só o nome do segredo ausente | Prefixos `missing_`, `unset_`, `required_`, `expected_`, `invalid_` não indicam segredo |
+| S4 | `CC_TOKEN=$INPUT_CODECOV_TOKEN` em GITHUB_ENV | Valor vindo só de `INPUT_*` com nome de credencial não é vetor de quebra de linha |
+
+Não corrigidos (limites assumidos): S1 em scripts de benchmark fora do caminho de execução da action (`benchsuite/`), S1 em `curl` autenticado a um endereço em variável (mlflow), R1 por escopos exigidos por actions de terceiros, R3 com barreiras externas.
+
+Verificação contra os achados já classificados à mão (v1.5 → v1.5.1): verdadeiros positivos mantidos 45/45 (holdout 4), 56/56 (holdout 3), 44/44 (holdout 1) e 92/92 (conjunto de desenvolvimento); falsos positivos eliminados 9/23, 2/8, 1/4 e 1/25. Os testes unitários cobrem cada caso, com contraexemplos que continuam reportados.

@@ -46,6 +46,12 @@ var (
 	// marcador de exemplo, e não uma credencial.
 	envNameValueRe   = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$`)
 	placeholderValRe = regexp.MustCompile(`(?i)^(placeholder|changeme|change-me|dummy|example|sample|fake|test|testing|todo|xxx+|\*+|<.*>|your[-_ ].*|none|null)$`)
+	// Valor sintético de CI: algum segmento (separado por `-`, `_` ou `.`) é
+	// test, fake, dummy, mock etc. (`test-whisperx-secret`, `vercel_..._fake_build_only`).
+	syntheticValRe = regexp.MustCompile(`(?i)(^|[-_.])(test|testing|fake|dummy|mock|example|sample|placeholder|changeme)([-_.]|$)`)
+	// `echo "$SEGREDO" | gpg --import`: a saída do echo vai ao stdin do comando
+	// seguinte, não ao log. Só vale para consumidores que não repetem a entrada.
+	pipedToSinkRe = regexp.MustCompile(`^\s*echo\b[^|]*\|\s*(sudo\s+)?(gpg|gpg2|docker|podman|buildah|skopeo|ssh-add|kubectl|gh|cosign|oras|crane|age|openssl|keytool|security|git|helm|twine|npm|az|gcloud|aws|vault)\b`)
 )
 
 // redirectsToFile informa se a linha grava a saída em um arquivo, e não no log.
@@ -106,7 +112,7 @@ func (r Secrets) Check(wf *parser.Workflow) []model.Finding {
 					continue
 				}
 				// Um echo cuja saída vai para um arquivo não imprime no log.
-				if line := lineAt(it.Text, e.Offset); echoRe.MatchString(line) && !redirectsToFile(line) {
+				if line := lineAt(it.Text, e.Offset); echoRe.MatchString(line) && !redirectsToFile(line) && !pipedToSinkRe.MatchString(line) {
 					add(model.High, it.posAt(e.Offset),
 						"Segredo impresso no log: o mascaramento do GitHub é facilmente contornável", e.Full)
 				} else {
@@ -143,7 +149,7 @@ func (r Secrets) indirectEcho(file string, it textItem, secretVars map[string]bo
 	var out []model.Finding
 	offset := 0
 	for _, line := range strings.Split(it.Text, "\n") {
-		if echoRe.MatchString(line) && !redirectsToFile(line) {
+		if echoRe.MatchString(line) && !redirectsToFile(line) && !pipedToSinkRe.MatchString(line) {
 			for name := range secretVars {
 				re := regexp.MustCompile(`\$(\{` + regexp.QuoteMeta(name) + `\}|` + regexp.QuoteMeta(name) + `\b)`)
 				if re.MatchString(line) {
@@ -203,7 +209,7 @@ func literalSecret(it textItem) (string, secretSample, bool) {
 	if isValue && sensitiveKeyRe.MatchString(it.Key) && !benignSuffixRe.MatchString(it.Key) &&
 		!strings.Contains(v, "${{") && len(v) >= 8 && !strings.ContainsAny(v, " /") &&
 		!strings.EqualFold(v, "true") && !strings.EqualFold(v, "false") &&
-		!envNameValueRe.MatchString(v) && !placeholderValRe.MatchString(v) {
+		!envNameValueRe.MatchString(v) && !placeholderValRe.MatchString(v) && !syntheticValRe.MatchString(v) {
 		return "valor sensível", secretSample{masked: it.Key + ": " + mask(v), generic: true}, true
 	}
 	return "", secretSample{}, false

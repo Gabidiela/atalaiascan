@@ -325,6 +325,8 @@ func TestSecretsNotCredentials(t *testing.T) {
 		{"nome de variável de ambiente como valor", "gpg-passphrase-env-var: MAVEN_GPG_PASSPHRASE", 0},
 		{"marcador de exemplo", "api-token: placeholder", 0},
 		{"credencial literal", "api-token: a8f3k29dk39dk2", 1},
+		{"valor sintético de teste", "api-token: test-whisperx-secret", 0},
+		{"valor sintético fake", "api-token: vercel_blob_rw_ci_fake_build_only", 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -353,5 +355,30 @@ func TestCodeInjectionLiteralOutcomes(t *testing.T) {
 				t.Fatalf("achados = %d, quer %d: %+v", len(got), tc.want, got)
 			}
 		})
+	}
+}
+
+func TestSecretsPipedToSink(t *testing.T) {
+	wf := func(line string) string {
+		return "on: push\njobs:\n  b:\n    runs-on: x\n    steps:\n      - run: " + line + "\n        env:\n          K: ${{ secrets.KEY }}\n"
+	}
+	cases := []struct {
+		line string
+		high int
+	}{
+		{`echo "${K}" | gpg --batch --import`, 0},
+		{`echo "${K}" | tee out.txt`, 1},
+		{`echo "${K}"`, 1},
+	}
+	for _, tc := range cases {
+		n := 0
+		for _, f := range (Secrets{}).Check(parse(t, wf(tc.line))) {
+			if f.Severity == model.High {
+				n++
+			}
+		}
+		if n != tc.high {
+			t.Errorf("%q: achados altos = %d, quer %d", tc.line, n, tc.high)
+		}
 	}
 }

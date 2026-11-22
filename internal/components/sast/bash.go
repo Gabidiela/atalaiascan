@@ -146,7 +146,7 @@ func (a *analysis) bashCommand(c bashCommand) {
 			}
 		}
 		switch {
-		case c.name == "eval" && dynamic && !positionalEcho(c, argText):
+		case c.name == "eval" && dynamic && !positionalEcho(c, argText) && !fixedEvalIdiomRe.MatchString(strings.TrimSpace(argText)):
 			a.add(c.node, RuleDynExec, model.High, "`eval` com conteúdo dinâmico: executa como código o que estiver na variável")
 		case shells[c.name] && dynamic && strings.HasPrefix(argText, "-c"):
 			a.add(c.node, RuleDynExec, model.Medium, "`"+c.name+" -c` com conteúdo dinâmico: executa como código o valor de uma variável")
@@ -317,7 +317,7 @@ func (a *analysis) envFileWrite(stmt *sitter.Node, dst string) {
 				fmt.Sprintf("Define `%s` em GITHUB_ENV: altera o carregamento de código em todos os passos seguintes do job", v))
 			return
 		}
-		if inputDerivedRe.MatchString(body) {
+		if inputDerivedRe.MatchString(body) && !onlyCredentialInputs(body) {
 			a.add(stmt, RuleEnvFile, model.Medium,
 				"Escrita em GITHUB_ENV com valor vindo de entrada da Action: se contiver quebra de linha, permite definir outras variáveis")
 		}
@@ -328,6 +328,28 @@ func (a *analysis) envFileWrite(stmt *sitter.Node, dst string) {
 		}
 	}
 }
+
+var inputVarRe = regexp.MustCompile(`\$\{?INPUT_(\w+)\}?`)
+
+// onlyCredentialInputs: o valor vem só de variáveis INPUT_* com nome de
+// credencial (INPUT_CODECOV_TOKEN). Quebra de linha ali exigiria que o próprio
+// chamador passasse um segredo malformado, então não é vetor de injeção.
+func onlyCredentialInputs(body string) bool {
+	if regexp.MustCompile(`\$\{?[1-9@*]`).MatchString(body) {
+		return false
+	}
+	ms := inputVarRe.FindAllStringSubmatch(body, -1)
+	for _, m := range ms {
+		if !isSensitiveName(m[1]) {
+			return false
+		}
+	}
+	return len(ms) > 0
+}
+
+// fixedEvalIdiomRe: `eval "$(ssh-agent -s)"`, `eval \`dircolors\“: a saída de
+// um comando conhecido e sem argumentos variáveis, idioma de inicialização de shell.
+var fixedEvalIdiomRe = regexp.MustCompile("^\"?(\\$\\(|`)\\s*(?:[\\w./-]*/)?(ssh-agent|dircolors|pyenv|rbenv|nodenv|jenv|direnv|opam|brew|fnm|mise|asdf|starship|conda|pipenv|poetry)\\b[^$`()]*(\\)|`)\"?$")
 
 var namedExpansionRe = regexp.MustCompile(`\$\{?[A-Za-z_]`)
 

@@ -226,9 +226,12 @@ var sensitiveVarRe = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|API_?
 // texto, caminho ou endereço (PASSWORD_DEPRECATION_NUDGE, TOKEN_FILE, SECRET_URL).
 var notSecretNameRe = regexp.MustCompile(`(?i)_(NUDGE|MESSAGE|MSG|TEXT|HINT|LABEL|NAME|FILE|PATH|URL|DIR|WARNING|HELP)$`)
 
+// notSecretPrefixRe: `missing_secret`, `unset_token` guardam o nome do que falta.
+var notSecretPrefixRe = regexp.MustCompile(`(?i)^(missing|unset|required|expected|invalid)[_-]`)
+
 // isSensitiveName informa se o nome de variável indica um segredo.
 func isSensitiveName(name string) bool {
-	return sensitiveVarRe.MatchString(name) && !notSecretNameRe.MatchString(name)
+	return sensitiveVarRe.MatchString(name) && !notSecretNameRe.MatchString(name) && !notSecretPrefixRe.MatchString(name)
 }
 
 // integrityRe reconhece a verificação de integridade do que foi baixado

@@ -146,7 +146,7 @@ func (a *analysis) jsCall(call, fn, args *sitter.Node) {
 
 	case !isNew && (jsProcObjectRe.MatchString(obj) || obj == "" && name != "exec") &&
 		(jsShellFuncs[name] || jsSpawnFuncs[name] && jsShellTrueRe.MatchString(argsText)):
-		if arg != nil && !jsLiteral(arg) && !a.isParamOfEnclosingFunc(arg) && a.hasExternalOrigin(argsText, call) {
+		if arg != nil && !jsLiteral(arg) && !jsCommandInputRe.MatchString(strings.TrimSpace(a.text(arg))) && !a.isParamOfEnclosingFunc(arg) && a.hasExternalOrigin(argsText, call) {
 			a.add(call, RuleDynExec, model.Medium, "Comando de shell dinâmico (`"+a.text(fn)+"`): se parte dele vier de entrada externa, permite injeção de comandos")
 		}
 
@@ -279,3 +279,7 @@ func consumedBySelection(call *sitter.Node) bool {
 	}
 	return false
 }
+
+// jsCommandInputRe: a entrada da própria Action é um comando (`inputs.on_retry_command`).
+// Executá-lo é a finalidade declarada; quem o controla é o workflow chamador (R4).
+var jsCommandInputRe = regexp.MustCompile(`(?i)^(\w+\.)?inputs\??\.\w*(command|cmd)\w*$|^(\w+\.)?getInput\(\s*['"][\w-]*(command|cmd)[\w-]*['"]`)
