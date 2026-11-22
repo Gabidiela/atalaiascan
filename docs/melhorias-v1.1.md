@@ -146,3 +146,18 @@ Correções determinísticas dos falsos positivos do conjunto holdout 4 (30 repo
 Não corrigidos (limites assumidos): S1 em scripts de benchmark fora do caminho de execução da action (`benchsuite/`), S1 em `curl` autenticado a um endereço em variável (mlflow), R1 por escopos exigidos por actions de terceiros, R3 com barreiras externas.
 
 Verificação contra os achados já classificados à mão (v1.5 → v1.5.1): verdadeiros positivos mantidos 45/45 (holdout 4), 56/56 (holdout 3), 44/44 (holdout 1) e 92/92 (conjunto de desenvolvimento); falsos positivos eliminados 9/23, 2/8, 1/4 e 1/25. Os testes unitários cobrem cada caso, com contraexemplos que continuam reportados.
+
+## v1.6.0 — achados e pontos de atenção
+
+As validações mostraram que parte das regras depende de informação que o arquivo do workflow não tem (barreiras configuradas no repositório, o que uma Action de terceiros faz por dentro, a intenção de um script). Para a saída refletir isso, cada resultado passou a ter uma categoria, separada da severidade:
+
+| Categoria | Significado | Origem |
+|---|---|---|
+| Achado | Procede no código analisado | R4, R5, R2, S1 a S4 (exceto abaixo), R3 sem barreira aparente, R1 sem `permissions` e `write-all` |
+| Ponto de atenção | Pede confirmação humana | R3 com barreira aparente, R1 com escrita em escopo específico não justificado, S1 de severidade Baixa |
+
+Efeitos: seções separadas no terminal; campo `category` e `summary.by_category` no JSON (o `schema_version` continua 1.0, só há campos novos); pontos de atenção sempre `level: warning` no SARIF; o código de saída 1 considera só achados.
+
+Justificativa pelos dados do holdout 4 (v1.5, 69 linhas revisadas): nos pontos de atenção, 0 verdadeiros em 13 (12 falsos positivos e 1 indeterminado); em R1, todos os verdadeiros eram "sem `permissions`" (7/7) e todos os falsos positivos eram escrita em escopo específico (5/5). Rebaixar a R1 inteira esconderia os casos certos, por isso a divisão é por tipo de mensagem. R3 sem barreira aparente continua achado.
+
+Os conjuntos validados continuam comparáveis: o conjunto de resultados é o mesmo, só reclassificado.

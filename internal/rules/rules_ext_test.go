@@ -283,6 +283,12 @@ func TestPwnRequestGates(t *testing.T) {
 			}
 			// Barreira aparente: o achado continua, mas com severidade baixa.
 			barrier := tc.name == "needs de job que verifica permissão" || tc.name == "ambiente de aprovação" || tc.name == "somente PR do mesmo repositório"
+			if len(got) == 0 {
+				return
+			}
+			if got[0].Attention != barrier {
+				t.Errorf("Attention = %v, quer %v (só a R3 com barreira aparente é ponto de atenção)", got[0].Attention, barrier)
+			}
 			if barrier && got[0].Severity != model.Low {
 				t.Errorf("com barreira, severidade = %s, quer Baixa", got[0].Severity)
 			}
@@ -380,5 +386,22 @@ func TestSecretsPipedToSink(t *testing.T) {
 		if n != tc.high {
 			t.Errorf("%q: achados altos = %d, quer %d", tc.line, n, tc.high)
 		}
+	}
+}
+
+func TestPermissionsAttentionCategory(t *testing.T) {
+	// Sem `permissions` é um fato do arquivo (achado); escrita em escopo
+	// específico depende do que o job faz por dentro (ponto de atenção).
+	missing := Permissions{}.Check(parse(t, "on: push\njobs:\n  b:\n    runs-on: x\n    steps:\n      - run: echo\n"))
+	if len(missing) != 1 || missing[0].Attention {
+		t.Errorf("sem permissions: %+v, quer 1 achado", missing)
+	}
+	all := Permissions{}.Check(parse(t, "on: push\npermissions: write-all\njobs:\n  b:\n    runs-on: x\n    steps:\n      - run: echo\n"))
+	if len(all) != 1 || all[0].Attention {
+		t.Errorf("write-all: %+v, quer 1 achado", all)
+	}
+	scope := Permissions{}.Check(parse(t, "on: push\npermissions:\n  issues: write\njobs:\n  b:\n    runs-on: x\n    steps:\n      - run: echo\n"))
+	if len(scope) != 1 || !scope[0].Attention {
+		t.Errorf("escopo write: %+v, quer 1 ponto de atenção", scope)
 	}
 }

@@ -201,3 +201,68 @@ func TestFilterAndParseSeverity(t *testing.T) {
 		t.Errorf("Filter = %+v", got)
 	}
 }
+
+func attentionSample() Report {
+	r := sample()
+	r.Files[0].Findings = append(r.Files[0].Findings, model.Finding{
+		RuleID: "R3", Severity: model.Low, Attention: true, Message: "com barreira aparente", File: ".github/workflows/ci.yml",
+		Pos: model.Pos{Line: 20, Col: 7}, Reference: "CICD-SEC-4"})
+	return r
+}
+
+func TestAttentionOutputs(t *testing.T) {
+	r := attentionSample()
+
+	var term bytes.Buffer
+	Terminal(&term, r.Files)
+	out := term.String()
+	iAch, iAtt := strings.Index(out, "== Achados =="), strings.Index(out, "== Pontos de atenção")
+	if iAch < 0 || iAtt < iAch || strings.Index(out, "com barreira aparente") < iAtt {
+		t.Errorf("seções fora de ordem ou ausentes:\n%s", out)
+	}
+	if !strings.Contains(out, "1 ponto(s) de atenção") {
+		t.Errorf("resumo sem pontos de atenção:\n%s", out)
+	}
+
+	var js bytes.Buffer
+	if err := JSON(&js, r); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Summary struct {
+			ByCategory map[string]int `json:"by_category"`
+		} `json:"summary"`
+		Findings []struct {
+			RuleID   string `json:"rule_id"`
+			Category string `json:"category"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal(js.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Summary.ByCategory["attention"] != 1 || doc.Summary.ByCategory["finding"] != 3 {
+		t.Errorf("by_category = %v", doc.Summary.ByCategory)
+	}
+	for _, f := range doc.Findings {
+		if want := map[bool]string{true: "attention", false: "finding"}[f.RuleID == "R3"]; f.Category != want {
+			t.Errorf("%s: category = %s, quer %s", f.RuleID, f.Category, want)
+		}
+	}
+
+	var sf bytes.Buffer
+	if err := SARIF(&sf, r); err != nil {
+		t.Fatal(err)
+	}
+	var log sarifLog
+	if err := json.Unmarshal(sf.Bytes(), &log); err != nil {
+		t.Fatal(err)
+	}
+	for _, res := range log.Runs[0].Results {
+		if res.RuleID == "R3" && res.Level != "warning" {
+			t.Errorf("R3 atenção com level %q, quer warning", res.Level)
+		}
+		if res.RuleID == "S2" && res.Level != "error" {
+			t.Errorf("S2 alta com level %q, quer error", res.Level)
+		}
+	}
+}

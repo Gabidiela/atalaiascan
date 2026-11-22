@@ -93,6 +93,14 @@ var securitySeverity = map[string]string{
 	"S1": "5.0", "S2": "7.5", "S3": "5.0", "S4": "6.0", "S5": "3.0",
 }
 
+// sarifLevelOf: pontos de atenção são sempre `warning` (nem `error`, nem `note`).
+func sarifLevelOf(f model.Finding) string {
+	if f.Attention {
+		return "warning"
+	}
+	return sarifLevel(f.Severity)
+}
+
 func sarifLevel(s model.Severity) string {
 	switch s {
 	case model.Critical, model.High:
@@ -159,10 +167,11 @@ func SARIF(w io.Writer, r Report) error {
 			res := sarifResult{
 				RuleID:    f.RuleID,
 				RuleIndex: i,
-				Level:     sarifLevel(f.Severity),
+				Level:     sarifLevelOf(f),
 				Message:   sarifText{f.Message},
 				Properties: map[string]any{
 					"severity": severityKey(f.Severity),
+					"category": categoryKey(f),
 					"owasp":    f.Reference,
 				},
 			}

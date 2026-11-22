@@ -76,6 +76,8 @@ func (an *componentAnalysis) emit(rel string, hits []Hit, posOf func(Hit) model.
 			Pos:       posOf(h),
 			Evidence:  h.Evidence,
 			Reference: reference(h.RuleID),
+			// "confira o destino": a requisição só é problema conforme o uso.
+			Attention: h.RuleID == RuleRequest && h.Severity == model.Low,
 		}
 		an.c.Locate(&f, rel)
 		an.out = append(an.out, f)

@@ -192,8 +192,10 @@ func analyzeCmd() *cobra.Command {
 				return &exitCodeError{exitError}
 			}
 			for _, r := range results {
-				if len(r.Findings) > 0 {
-					return &exitCodeError{exitFindings}
+				for _, f := range r.Findings {
+					if !f.Attention { // pontos de atenção não quebram o pipeline
+						return &exitCodeError{exitFindings}
+					}
 				}
 			}
 			return nil

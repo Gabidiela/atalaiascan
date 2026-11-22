@@ -87,6 +87,14 @@ func severityKey(s model.Severity) string {
 	return "unknown"
 }
 
+// categoryKey é o nome estável da categoria nos formatos exportados.
+func categoryKey(f model.Finding) string {
+	if f.Attention {
+		return "attention"
+	}
+	return "finding"
+}
+
 // --- JSON ---
 
 type jsonReport struct {
@@ -121,6 +129,7 @@ type jsonSummary struct {
 	APIRequests        int64          `json:"api_requests"`
 	DurationMillis     int64          `json:"duration_ms"`
 	FindingsFromAction int            `json:"findings_in_actions"`
+	ByCategory         map[string]int `json:"by_category"`
 }
 
 type jsonFinding struct {
@@ -130,6 +139,7 @@ type jsonFinding struct {
 	File      string        `json:"file"`
 	Line      int           `json:"line"`
 	Column    int           `json:"column"`
+	Category  string        `json:"category"` // "finding" ou "attention"
 	Evidence  string        `json:"evidence,omitempty"`
 	Reference string        `json:"owasp,omitempty"`
 	Origin    string        `json:"origin,omitempty"`
@@ -166,6 +176,7 @@ func JSON(w io.Writer, r Report) error {
 			FilesAnalyzed:     analyzedFiles(r.Files),
 			BySeverity:        map[string]int{},
 			ByRule:            map[string]int{},
+			ByCategory:        map[string]int{"finding": 0, "attention": 0},
 			Components:        len(r.Components),
 			ComponentsByDepth: map[string]int{},
 			APIRequests:       r.Requests,
@@ -193,7 +204,7 @@ func JSON(w io.Writer, r Report) error {
 			jf := jsonFinding{
 				RuleID: f.RuleID, Severity: severityKey(f.Severity), Message: f.Message,
 				File: f.File, Line: f.Pos.Line, Column: f.Pos.Col,
-				Evidence: f.Evidence, Reference: f.Reference, Origin: f.Origin, URL: f.URL,
+				Category: categoryKey(f), Evidence: f.Evidence, Reference: f.Reference, Origin: f.Origin, URL: f.URL,
 			}
 			if f.Entry != nil {
 				jf.Entry = &jsonLocation{f.Entry.File, f.Entry.Pos.Line, f.Entry.Pos.Col}
@@ -203,6 +214,7 @@ func JSON(w io.Writer, r Report) error {
 			out.Summary.Findings++
 			out.Summary.BySeverity[jf.Severity]++
 			out.Summary.ByRule[f.RuleID]++
+			out.Summary.ByCategory[jf.Category]++
 		}
 	}
 	enc := json.NewEncoder(w)

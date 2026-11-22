@@ -96,6 +96,7 @@ func (r Permissions) checkBlock(file string, p *parser.Permissions, where string
 			Pos:       s.Pos,
 			Evidence:  fmt.Sprintf("%s: write", s.Key),
 			Reference: "CICD-SEC-5",
+			Attention: true, // depende do que as Actions e scripts do job fazem por dentro
 		})
 	}
 	return out

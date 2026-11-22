@@ -66,6 +66,7 @@ func (r ExternalInputs) Check(wf *parser.Workflow) []model.Finding {
 			out = append(out, model.Finding{
 				RuleID:    r.ID(),
 				Severity:  sev,
+				Attention: barrier != "", // a barreira pode bloquear PRs não confiáveis; só a configuração do repositório confirma
 				Message:   msg,
 				File:      wf.File,
 				Pos:       pos,

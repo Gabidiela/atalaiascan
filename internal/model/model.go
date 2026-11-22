@@ -46,6 +46,11 @@ type Finding struct {
 	Pos       Pos
 	Evidence  string
 	Reference string // categoria OWASP Top 10 CI/CD, ex.: CICD-SEC-3
+	// Attention marca um ponto de atenção: o código analisado não basta para
+	// afirmar o problema (depende de configuração do repositório ou do que uma
+	// Action faz por dentro), então pede confirmação humana. Não conta no
+	// código de saída. O valor zero é um achado.
+	Attention bool
 	// Origin é o caminho de dependência até o arquivo do achado, quando ele
 	// não é o próprio workflow analisado (ex.: "ci.yml → org/a@v1 → org/b@main").
 	Origin string

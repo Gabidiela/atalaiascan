@@ -88,30 +88,32 @@ testdata/workflows/vulnerable.yml
  Média   14:15  [R5] Action referenciada pela tag `v4`, que pode ser movida para outro commit; fixe o SHA completo
          uses: actions/checkout@v4  (OWASP CICD-SEC-3)
 
-9 problema(s) em 1 arquivo(s): 3 Alta 5 Média 1 Baixa
+9 achado(s) em 1 arquivo(s): 3 Alta 5 Média 1 Baixa
 ```
 
 Cada achado mostra a severidade (Crítica, Alta, Média ou Baixa), a posição `linha:coluna`, a regra, a evidência e a categoria correspondente do [OWASP Top 10 CI/CD Security Risks](https://owasp.org/www-project-top-10-ci-cd-security-risks/). A saída é colorida quando o terminal suporta (e respeita `NO_COLOR`).
+
+**Achados e pontos de atenção.** A saída tem duas seções. *Achados* são problemas que procedem no código analisado. *Pontos de atenção* são casos em que o arquivo não basta para afirmar o problema, porque depende de configuração do repositório ou do que uma Action faz por dentro, e por isso pedem confirmação manual: R3 com barreira aparente (ambiente, condição ou verificação de permissão), R1 com escrita em escopo específico que a regra não consegue justificar, e S1 de severidade Baixa ("confira o destino"). R1 sem `permissions` e `write-all` continuam sendo achados.
 
 ### Códigos de saída
 
 | Código | Significado |
 |---|---|
-| 0 | Nenhum problema encontrado |
-| 1 | Foram encontrados problemas |
+| 0 | Nenhum achado (pontos de atenção não contam) |
+| 1 | Foram encontrados achados |
 | 2 | Erro de execução (arquivo inexistente, YAML inválido etc.) |
 
-Isso permite usar a ferramenta como etapa de um pipeline: ela falha o build quando há achados (acima de `--min-severity`).
+Isso permite usar a ferramenta como etapa de um pipeline: ela falha o build quando há achados (acima de `--min-severity`). Pontos de atenção não falham o build.
 
 ### Formatos de saída
 
 **JSON** (`-f json`): formato versionado (`schema_version`), pensado para consolidar resultados de vários repositórios. Contém:
 
-- `findings`: cada achado com `rule_id`, `severity` (`low`, `medium`, `high`, `critical`), `message`, `file`, `line`, `column`, `evidence` e `owasp`. Achados no código de Actions têm também `origin` (caminho de dependência), `entry` (o `uses:` do workflow que levou até ele) e `url` (link para a linha no GitHub);
+- `findings`: cada achado com `rule_id`, `severity` (`low`, `medium`, `high`, `critical`), `category` (`finding` ou `attention`), `message`, `file`, `line`, `column`, `evidence` e `owasp`. Achados no código de Actions têm também `origin` (caminho de dependência), `entry` (o `uses:` do workflow que levou até ele) e `url` (link para a linha no GitHub);
 - `components`: cada Action analisada, com tipo, SHA, tipo de ref, fonte confiável, visibilidade, profundidade e erro, se houver;
-- `summary`: totais por severidade, por regra e por profundidade, requisições à API e duração.
+- `summary`: totais por severidade, por regra, por categoria (`by_category`) e por profundidade, requisições à API e duração.
 
-**SARIF 2.1.0** (`-f sarif`): validado contra o [schema oficial da OASIS](https://docs.oasis-open.org/sarif/sarif/v2.1.0/) nos testes. Achados no código de uma Action são localizados no `uses:` do workflow que a referencia (que é um arquivo do repositório) e trazem o arquivo da Action como localização relacionada. Exemplo para enviar ao GitHub Code Scanning:
+**SARIF 2.1.0** (`-f sarif`): validado contra o [schema oficial da OASIS](https://docs.oasis-open.org/sarif/sarif/v2.1.0/) nos testes. Achados no código de uma Action são localizados no `uses:` do workflow que a referencia (que é um arquivo do repositório) e trazem o arquivo da Action como localização relacionada. Pontos de atenção saem sempre com `level: warning`, e os achados seguem a severidade (Crítica e Alta `error`, Média `warning`, Baixa `note`). Exemplo para enviar ao GitHub Code Scanning:
 
 ```yaml
 - run: ./bin/atalaiascan analyze -f sarif -o atalaiascan.sarif . || true

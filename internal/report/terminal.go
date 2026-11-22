@@ -40,50 +40,82 @@ func Sort(fs []model.Finding) {
 	})
 }
 
-// Terminal escreve o relatório legível, colorido por gravidade.
+// Terminal escreve o relatório legível, colorido por gravidade. Os achados vêm
+// primeiro; os pontos de atenção (que pedem confirmação humana) ficam numa
+// seção própria.
 func Terminal(w io.Writer, results []FileResult) {
 	bold := color.New(color.Bold)
-	dim := color.New(color.Faint)
-	counts := map[model.Severity]int{}
+	counts, attention := map[model.Severity]int{}, 0
 
-	for _, r := range results {
-		if len(r.Findings) == 0 {
-			continue
-		}
-		Sort(r.Findings)
-		bold.Fprintf(w, "\n%s\n", r.File)
-		for _, f := range r.Findings {
-			counts[f.Severity]++
-			severityColor[f.Severity].Fprintf(w, " %-7s", f.Severity)
-			fmt.Fprintf(w, " %d:%d  [%s] %s\n", f.Pos.Line, f.Pos.Col, f.RuleID, f.Message)
-			if f.Evidence != "" {
-				dim.Fprintf(w, "         %s", f.Evidence)
-				if f.Reference != "" {
-					dim.Fprintf(w, "  (OWASP %s)", f.Reference)
+	section := func(title string, want bool) {
+		printed := false
+		for _, r := range results {
+			var fs []model.Finding
+			for _, f := range r.Findings {
+				if f.Attention == want {
+					fs = append(fs, f)
 				}
-				fmt.Fprintln(w)
 			}
-			if f.Origin != "" {
-				dim.Fprintf(w, "         via %s\n", f.Origin)
+			if len(fs) == 0 {
+				continue
+			}
+			if !printed {
+				printed = true
+				bold.Fprintf(w, "\n== %s ==\n", title)
+			}
+			Sort(fs)
+			bold.Fprintf(w, "\n%s\n", r.File)
+			for _, f := range fs {
+				printFinding(w, f)
+				if want {
+					attention++
+				} else {
+					counts[f.Severity]++
+				}
 			}
 		}
 	}
+	section("Achados", false)
+	section("Pontos de atenção (confirme manualmente)", true)
 
 	total := 0
 	for _, n := range counts {
 		total += n
 	}
-	if total == 0 {
+	switch {
+	case total == 0 && attention == 0:
 		color.New(color.FgGreen, color.Bold).Fprintf(w, "\nNenhum problema encontrado em %d workflow(s).\n", analyzedFiles(results))
 		return
-	}
-	bold.Fprintf(w, "\n%d problema(s) em %d workflow(s) analisado(s): ", total, analyzedFiles(results))
-	for _, s := range []model.Severity{model.Critical, model.High, model.Medium, model.Low} {
-		if counts[s] > 0 {
-			severityColor[s].Fprintf(w, "%d %s ", counts[s], s)
+	case total == 0:
+		color.New(color.FgGreen, color.Bold).Fprintf(w, "\nNenhum achado em %d workflow(s) analisado(s)", analyzedFiles(results))
+	default:
+		bold.Fprintf(w, "\n%d achado(s) em %d workflow(s) analisado(s): ", total, analyzedFiles(results))
+		for _, s := range []model.Severity{model.Critical, model.High, model.Medium, model.Low} {
+			if counts[s] > 0 {
+				severityColor[s].Fprintf(w, "%d %s ", counts[s], s)
+			}
 		}
 	}
+	if attention > 0 {
+		color.New(color.FgYellow).Fprintf(w, "; %d ponto(s) de atenção", attention)
+	}
 	fmt.Fprintln(w)
+}
+
+func printFinding(w io.Writer, f model.Finding) {
+	dim := color.New(color.Faint)
+	severityColor[f.Severity].Fprintf(w, " %-7s", f.Severity)
+	fmt.Fprintf(w, " %d:%d  [%s] %s\n", f.Pos.Line, f.Pos.Col, f.RuleID, f.Message)
+	if f.Evidence != "" {
+		dim.Fprintf(w, "         %s", f.Evidence)
+		if f.Reference != "" {
+			dim.Fprintf(w, "  (OWASP %s)", f.Reference)
+		}
+		fmt.Fprintln(w)
+	}
+	if f.Origin != "" {
+		dim.Fprintf(w, "         via %s\n", f.Origin)
+	}
 }
 
 // ComponentSummary resume o que o Analisador de Componentes processou.
