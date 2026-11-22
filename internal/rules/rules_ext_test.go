@@ -313,3 +313,45 @@ func TestPermissionsTokenHanded(t *testing.T) {
 		})
 	}
 }
+
+func TestSecretsNotCredentials(t *testing.T) {
+	src := func(kv string) string {
+		return "on: push\njobs:\n  b:\n    runs-on: x\n    steps:\n      - uses: actions/setup-java@v4\n        with:\n          " + kv + "\n"
+	}
+	cases := []struct {
+		name, kv string
+		want     int
+	}{
+		{"nome de variável de ambiente como valor", "gpg-passphrase-env-var: MAVEN_GPG_PASSPHRASE", 0},
+		{"marcador de exemplo", "api-token: placeholder", 0},
+		{"credencial literal", "api-token: a8f3k29dk39dk2", 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := (Secrets{}).Check(parse(t, src(tc.kv))); len(got) != tc.want {
+				t.Fatalf("achados = %d, quer %d: %+v", len(got), tc.want, got)
+			}
+		})
+	}
+}
+
+func TestCodeInjectionLiteralOutcomes(t *testing.T) {
+	src := func(expr string) string {
+		return "on: workflow_dispatch\njobs:\n  b:\n    runs-on: x\n    steps:\n      - run: echo ${{ " + expr + " }}\n"
+	}
+	cases := []struct {
+		name, expr string
+		want       int
+	}{
+		{"idioma com literais", "inputs.measure == 'true' && '--measure' || ''", 0},
+		{"resultado é um contexto", "github.event.issue.title == 'x' && github.event.issue.body || ''", 1},
+		{"entrada direta", "github.event.issue.title", 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := (CodeInjection{}).Check(parse(t, src(tc.expr))); len(got) != tc.want {
+				t.Fatalf("achados = %d, quer %d: %+v", len(got), tc.want, got)
+			}
+		})
+	}
+}

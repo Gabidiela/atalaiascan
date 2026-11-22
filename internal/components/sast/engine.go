@@ -273,8 +273,9 @@ var httpURLRe = regexp.MustCompile(`http://(?:[^/\s"'` + "`" + `]*)`)
 
 func insecureURL(s string) bool {
 	for _, u := range httpURLRe.FindAllString(s, -1) {
-		host := strings.TrimPrefix(u, "http://")
-		if !strings.HasPrefix(host, "localhost") && !strings.HasPrefix(host, "127.0.0.1") && host != "" {
+		switch h := hostOf(u); h {
+		case "localhost", "127.0.0.1", "[::1]", "0.0.0.0", "":
+		default:
 			return true
 		}
 	}
@@ -307,15 +308,21 @@ func MaskExpressions(src string) string {
 // --- Destinos de rede ---
 
 var (
-	urlRe = regexp.MustCompile("https?://[^\\s\"'`)<>}]+")
+	urlRe = regexp.MustCompile("https?://(?:\\$\\{[^}]*\\}|[^\\s\"'`)<>}])+")
 	// Hospedagens e registros de pacotes conhecidos. A requisição a eles é o uso
 	// normal de uma Action; o que merece atenção é o destino desconhecido.
-	trustedHostRe = regexp.MustCompile(`(?i)^(?:[a-z0-9-]+\.)*(?:github\.com|githubusercontent\.com|githubapp\.com|npmjs\.org|npmjs\.com|pypi\.org|pythonhosted\.org|rubygems\.org|crates\.io|ghcr\.io|docker\.io|golang\.org|go\.dev|maven\.org|nuget\.org|codecov\.io|codspeed\.io|docker\.com|helm\.sh|hashicorp\.com|nodejs\.org|python\.org|rust-lang\.org|rustup\.rs|anthropic\.com|openai\.com|googleapis\.com|amazonaws\.com|azure\.com|microsoft\.com|gitlab\.com|bitbucket\.org|sigstore\.dev|keybase\.io)$`)
+	trustedHostRe = regexp.MustCompile(`(?i)^(?:[a-z0-9-]+\.)*(?:github\.com|githubusercontent\.com|githubapp\.com|npmjs\.org|npmjs\.com|pypi\.org|pythonhosted\.org|rubygems\.org|crates\.io|ghcr\.io|docker\.io|golang\.org|go\.dev|maven\.org|nuget\.org|codecov\.io|codspeed\.io|docker\.com|helm\.sh|hashicorp\.com|nodejs\.org|dot\.net|nixos\.org|python\.org|rust-lang\.org|rustup\.rs|anthropic\.com|openai\.com|googleapis\.com|amazonaws\.com|azure\.com|microsoft\.com|gitlab\.com|bitbucket\.org|sigstore\.dev|keybase\.io)$`)
 )
 
 func hostOf(u string) string {
 	u = strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(u), "https://"), "http://")
-	if i := strings.IndexAny(u, "/:?#"); i >= 0 {
+	if i := strings.IndexAny(u, "/?#"); i >= 0 {
+		u = u[:i]
+	}
+	if i := strings.LastIndex(u, "@"); i >= 0 { // usuario:senha@host
+		u = u[i+1:]
+	}
+	if i := strings.Index(u, ":"); i >= 0 && !strings.HasPrefix(u, "[") { // porta
 		u = u[:i]
 	}
 	return u
@@ -493,6 +500,11 @@ func (a *analysis) findAliases(root *sitter.Node) {
 			a.decls[name] = append(a.decls[name], decl{a.text(m["v"]), sc})
 		}
 		env := a.sensitiveEnvName(a.text(m["v"]))
+		// Um objeto ou lista que contém o segredo (`config = {token: process.env.X}`)
+		// não é o segredo: usar `config.nome` não o imprime nem o envia.
+		if t := m["v"].Type(); t == "object" || t == "array" || t == "dictionary" || t == "list" {
+			continue
+		}
 		if env == "" || len(name) < 3 { // nomes de 1-2 letras: código minificado
 			continue
 		}
@@ -570,6 +582,7 @@ var identRe = regexp.MustCompile(`[A-Za-z_$][A-Za-z0-9_$]*`)
 // o achado não é reportado: não há como saber de onde vem o valor, e as
 // bibliotecas empacotadas dominam esse caso.
 func (a *analysis) hasExternalOrigin(text string, at *sitter.Node) bool {
+	text = codeOnly(text)
 	if externalOriginRe.MatchString(text) {
 		return true
 	}
@@ -577,7 +590,7 @@ func (a *analysis) hasExternalOrigin(text string, at *sitter.Node) bool {
 		for _, d := range a.decls[id] {
 			// só declarações do escopo da chamada: em código minificado o mesmo
 			// nome é reutilizado em muitas funções.
-			if at.StartByte() >= d.scope.StartByte() && at.EndByte() <= d.scope.EndByte() && externalOriginRe.MatchString(d.text) {
+			if at.StartByte() >= d.scope.StartByte() && at.EndByte() <= d.scope.EndByte() && externalOriginRe.MatchString(codeOnly(d.text)) {
 				return true
 			}
 		}
@@ -592,4 +605,21 @@ func scopeOf(n *sitter.Node, types map[string]bool) *sitter.Node {
 		sc = sc.Parent()
 	}
 	return sc
+}
+
+var templateRe = regexp.MustCompile("`(?:[^`\\\\]|\\\\.)*`")
+var templateExprRe = regexp.MustCompile(`\$\{([^}]*)\}`)
+
+// codeOnly devolve o texto sem o conteúdo de strings: o que vale são as
+// expressões. `"... process.env ..."` é só texto; `${process.env.X}` num
+// template é código.
+func codeOnly(text string) string {
+	text = templateRe.ReplaceAllStringFunc(text, func(t string) string {
+		var parts []string
+		for _, m := range templateExprRe.FindAllStringSubmatch(t, -1) {
+			parts = append(parts, m[1])
+		}
+		return "(" + strings.Join(parts, ",") + ")"
+	})
+	return plainStringRe.ReplaceAllString(text, `""`)
 }

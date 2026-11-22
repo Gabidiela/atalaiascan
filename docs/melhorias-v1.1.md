@@ -108,3 +108,24 @@ Alvo: os falsos positivos de R3 (19 achados nos dois conjuntos) e de S2 em JavaS
 **Efeito sobre os achados classificados à mão** (v1.2 para v1.4): conjunto novo, 16 de 21 falsos positivos restantes eliminados (S3 8 de 8, R1 4 de 4, S2 3 de 4, R3 1 de 1); primeiro conjunto, 9 de 36 (S2 7 de 11, R1 2 de 5); os 18 de R3 seguem reportados em severidade baixa, por decisão de projeto. Verdadeiros positivos mantidos: 44 de 44 e 92 de 92.
 
 **Cuidado:** na R1, a regra de entrega do token é um atalho: um job que entrega o token a um script do próprio repositório passa a ser tratado como justificado, sem que a ferramenta saiba o que o script faz com ele (pode usar menos escrita do que a concedida). A primeira versão dessa regra, sem restrição de escopo, fez perder 2 verdadeiros positivos (`id-token` e `packages`); a restrição acima os recuperou. Como nas versões anteriores, os números são sobre dados usados no ajuste.
+
+# v1.5: correções após a validação da v1.4 (terceiro conjunto)
+
+A validação da v1.4 em 30 repositórios novos (83 achados, `results/holdout3-v1.4`) deu taxas de falsos positivos de R1 0%, R2 25%, R4 8%, R5 0%, S1 67%, S2 50%, S3 3 de 3, S4 2 de 4 e R3 4 de 4 (todos com barreira aparente). A inspeção manual apontou causas específicas, corrigidas na v1.5:
+
+| Regra | Mudança |
+|---|---|
+| S1, S2 | Action Docker com `image: docker://...` não tem os scripts da raiz do repositório analisados: a imagem já está pronta e `devtools.sh`, `shunit2` etc. não fazem parte dela. |
+| S1 | `curl`/`wget` com a URL só em variável e sem envio de dados não é reportado (sem destino literal não há o que avaliar); com `-d`/`--data`/`-F`/`-T` continua. `dot.net` e `nixos.org` entram entre os destinos conhecidos. |
+| S2 | O texto dentro de strings não conta como origem externa (`process.env` dentro do comando do `ruby/setup-ruby` era lido como origem). |
+| S3 | Objeto ou lista que contém o segredo (`config = {token: process.env.X}`) não é alias do segredo. `usuario:senha@localhost` é reconhecido como destino local. |
+| R2 | Valor que é o nome de outra variável de ambiente (`MAVEN_GPG_PASSPHRASE`) ou marcador de exemplo (`placeholder`) não é credencial; chaves terminadas em `-env-var` ou `_var` também não. |
+| R4 | O idioma `cond && 'literal' \| 'literal'` não conta como injeção quando todos os resultados são literais. |
+
+**Efeito sobre os achados classificados à mão** (v1.4 para v1.5): terceiro conjunto, 19 de 27 falsos positivos eliminados (R2 3 de 3, S1 7 de 8, S2 6 de 6, S3 3 de 3); primeiro holdout, 1 de 5; primeiro conjunto, 2 de 27; verdadeiros positivos mantidos 56 de 56, 44 de 44 e 92 de 92.
+
+**Cuidados:**
+- A v1.5 foi corrigida olhando as classificações do terceiro conjunto. Ele deixa de ser independente; a estimativa da v1.5 exige um quarto conjunto.
+- Sem URL literal, um `curl "$URL"` deixa de aparecer na S1 (perda de detecção por escolha).
+- A R3 segue com 4 de 4 reportados como falso positivo: são barreiras aparentes (severidade baixa), que a análise estática não consegue confirmar.
+- O achado de R4 em `coverallsapp/github-action` (linha 375) permanece porque o mesmo passo contém outra interpolação, `inputs.files`, que é um padrão de injeção real. A classificação da linha avaliou só o idioma de `--measure`.

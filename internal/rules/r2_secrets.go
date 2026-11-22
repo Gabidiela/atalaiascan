@@ -41,7 +41,11 @@ var (
 	redirectRe = regexp.MustCompile(`(?:^|[^\d&>])\d?>>?\s*([^\s&|;<>]+)`)
 
 	sensitiveKeyRe = regexp.MustCompile(`(?i)(pass(word|wd)?|secret|token|api[_-]?key|private[_-]?key|credential)`)
-	benignSuffixRe = regexp.MustCompile(`(?i)_(url|uri|path|file|dir|name|id|version|type|prefix|env)$`)
+	benignSuffixRe = regexp.MustCompile(`(?i)[_-](url|uri|path|file|dir|name|id|version|type|prefix|env|env-var|env_var|var|variable)$`)
+	// Valor que é o nome de outra variável de ambiente (MAVEN_GPG_PASSPHRASE) ou um
+	// marcador de exemplo, e não uma credencial.
+	envNameValueRe   = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$`)
+	placeholderValRe = regexp.MustCompile(`(?i)^(placeholder|changeme|change-me|dummy|example|sample|fake|test|testing|todo|xxx+|\*+|<.*>|your[-_ ].*|none|null)$`)
 )
 
 // redirectsToFile informa se a linha grava a saída em um arquivo, e não no log.
@@ -198,7 +202,8 @@ func literalSecret(it textItem) (string, secretSample, bool) {
 	v := strings.TrimSpace(it.Text)
 	if isValue && sensitiveKeyRe.MatchString(it.Key) && !benignSuffixRe.MatchString(it.Key) &&
 		!strings.Contains(v, "${{") && len(v) >= 8 && !strings.ContainsAny(v, " /") &&
-		!strings.EqualFold(v, "true") && !strings.EqualFold(v, "false") {
+		!strings.EqualFold(v, "true") && !strings.EqualFold(v, "false") &&
+		!envNameValueRe.MatchString(v) && !placeholderValRe.MatchString(v) {
 		return "valor sensível", secretSample{masked: it.Key + ": " + mask(v), generic: true}, true
 	}
 	return "", secretSample{}, false

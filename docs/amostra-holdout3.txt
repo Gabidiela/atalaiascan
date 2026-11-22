@@ -1,0 +1,33 @@
+# Amostra da avaliação final (semanas 7 e 8). Critérios: docs/avaliacao-amostra.md
+# Gerada em 2026-11-21 com SEED=13, PER_BAND=10, PUSHED_SINCE=2025-11-13
+# Formato: owner/repo  # faixa de estrelas, linguagem, estrelas
+kislyuk/argcomplete  # 500..2000, Python, 1594 estrelas, 2 workflows
+spicetify/marketplace  # 500..2000, TypeScript, 1600 estrelas, 6 workflows
+D0n9X1n/hexo-blog-encrypt  # 500..2000, JavaScript, 1050 estrelas, 5 workflows
+pymedusa/Medusa  # 500..2000, Python, 1997 estrelas, 6 workflows
+therealaleph/sni-spoofing-rust  # 500..2000, Rust, 868 estrelas, 3 workflows
+MapleTechLabs/maple  # 500..2000, TypeScript, 1997 estrelas, 21 workflows
+langchain-ai/langgraph-swarm-py  # 500..2000, Python, 1597 estrelas, 4 workflows
+hadynz/obsidian-kindle-plugin  # 500..2000, TypeScript, 1300 estrelas, 2 workflows
+canonical/snapcraft  # 500..2000, Python, 1297 estrelas, 13 workflows
+cnr-isti-vclab/vcglib  # 500..2000, C++, 1297 estrelas, 2 workflows
+sigstore/cosign  # 2001..10000, Go, 6459 estrelas, 17 workflows
+rubensousa/GravitySnapHelper  # 2001..10000, Java, 4973 estrelas, 2 workflows
+github/explore  # 2001..10000, Ruby, 4969 estrelas, 8 workflows
+aaron-he-zhu/aaron-marketing-skills  # 2001..10000, Python, 3183 estrelas, 8 workflows
+molefrog/wouter  # 2001..10000, TypeScript, 7918 estrelas, 3 workflows
+agentscope-ai/agentscope-java  # 2001..10000, Java, 6441 estrelas, 4 workflows
+lib/pq  # 2001..10000, Go, 9975 estrelas, 2 workflows
+rbatis/rbatis  # 2001..10000, Rust, 2487 estrelas, 2 workflows
+ordinals/ord  # 2001..10000, Rust, 3975 estrelas, 2 workflows
+haifengl/smile  # 2001..10000, Java, 6437 estrelas, 7 workflows
+wezterm/wezterm  # >10000, Rust, 29638 estrelas, 35 workflows
+payloadcms/payload  # >10000, TypeScript, 45941 estrelas, 21 workflows
+farion1231/cc-switch  # >10000, Rust, 156167 estrelas, 7 workflows
+elastic/elasticsearch  # >10000, Java, 78684 estrelas, 11 workflows
+charmbracelet/bubbletea  # >10000, Go, 45825 estrelas, 7 workflows
+storybookjs/storybook  # >10000, TypeScript, 91673 estrelas, 22 workflows
+flxzt/rnote  # >10000, Rust, 11902 estrelas, 6 workflows
+CocoaPods/CocoaPods  # >10000, Ruby, 14833 estrelas, 3 workflows
+zhayujie/CowAgent  # >10000, Python, 48025 estrelas, 9 workflows
+swisskyrepo/PayloadsAllTheThings  # >10000, Python, 82833 estrelas, 2 workflows

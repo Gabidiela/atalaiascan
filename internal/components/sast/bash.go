@@ -130,6 +130,8 @@ func (a *analysis) bashCommand(c bashCommand) {
 			return // só a própria máquina e hospedagens conhecidas (GitHub, registros de pacotes)
 		} else if a.verifiesIntegrity() {
 			return // o script confere checksum ou assinatura do que baixa
+		} else if len(urlRe.FindAllString(argText, -1)) == 0 && !a.sendsData(c) {
+			return // destino em variável (`curl "$URL"`): sem URL literal não há o que avaliar
 		}
 		a.add(c.node, RuleRequest, sev, msg)
 
@@ -334,4 +336,18 @@ var namedExpansionRe = regexp.MustCompile(`\$\{?[A-Za-z_]`)
 // (`eval echo $CC_TOKEN`), o conteúdo pode vir de fora e continua reportado.
 func positionalEcho(c bashCommand, argText string) bool {
 	return len(c.args) > 0 && strings.HasPrefix(argText, "echo") && !namedExpansionRe.MatchString(strings.TrimPrefix(argText, "echo"))
+}
+
+var sendFlags = map[string]bool{"-d": true, "--data": true, "--data-raw": true, "--data-binary": true, "--data-urlencode": true,
+	"-F": true, "--form": true, "-T": true, "--upload-file": true, "--post-data": true, "--post-file": true, "--body-data": true}
+
+// sendsData informa se o comando envia dados (corpo, formulário ou arquivo),
+// caso em que o destino importa mesmo sem URL literal.
+func (a *analysis) sendsData(c bashCommand) bool {
+	for _, arg := range c.args {
+		if sendFlags[a.text(arg)] || strings.HasPrefix(a.text(arg), "--data") {
+			return true
+		}
+	}
+	return false
 }

@@ -174,9 +174,34 @@ var (
 // (comparação, negação ou contains/startsWith/endsWith, sem && nem ||).
 func isBooleanExpr(body string) bool {
 	if strings.Contains(body, "&&") || strings.Contains(body, "||") {
-		return false
+		return onlyLiteralOutcomes(body)
 	}
 	return comparisonRe.MatchString(body) || predicateRe.MatchString(body) || negationRe.MatchString(body)
+}
+
+var literalOperandRe = regexp.MustCompile(`^\s*(?:'[^']*'|"[^"]*"|true|false|null|-?\d+(?:\.\d+)?)\s*$`)
+
+// onlyLiteralOutcomes reconhece o idioma `cond && 'a' || 'b'`: cada operando é
+// uma comparação (condição) ou um literal (resultado), então o valor produzido
+// é sempre um dos literais e nunca um conteúdo controlado por quem ataca. Um
+// operando que seja um contexto qualquer (`github.event.issue.title`) desqualifica.
+// Não há parênteses: expressões compostas ficam de fora.
+func onlyLiteralOutcomes(body string) bool {
+	if strings.ContainsAny(body, "()") {
+		return false
+	}
+	parts := regexp.MustCompile(`&&|\|\|`).Split(body, -1)
+	literals := 0
+	for _, p := range parts {
+		switch {
+		case literalOperandRe.MatchString(p):
+			literals++
+		case comparisonRe.MatchString(p) || negationRe.MatchString(p):
+		default:
+			return false
+		}
+	}
+	return literals > 0
 }
 
 // Gatilhos que rodam com o token/segredos do repositório base, mesmo quando

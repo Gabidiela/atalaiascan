@@ -52,7 +52,11 @@ func AnalyzeComponent(c *components.Component) []model.Finding {
 		if img := c.Action.Image; img != "" && !strings.HasPrefix(img, "docker://") {
 			an.dockerfile(joinRel(actionDir, img))
 		}
-		an.scripts(actionDir)
+		// Com `image: docker://...` a imagem já está pronta: os scripts do
+		// repositório (desenvolvimento, testes) não fazem parte da Action.
+		if !strings.HasPrefix(c.Action.Image, "docker://") {
+			an.scripts(actionDir)
+		}
 	}
 	return an.out
 }
