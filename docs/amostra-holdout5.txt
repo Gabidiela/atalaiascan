@@ -1,0 +1,33 @@
+# Amostra da avaliação final (semanas 7 e 8). Critérios: docs/avaliacao-amostra.md
+# Gerada em 2026-11-22 com SEED=23, PER_BAND=10, PUSHED_SINCE=2025-11-13
+# Formato: owner/repo  # faixa de estrelas, linguagem, estrelas
+vstorm-co/agenticos  # 500..2000, Python, 718 estrelas, 15 workflows
+Khan/perseus  # 500..2000, TypeScript, 1600 estrelas, 12 workflows
+legeling/awesome-codex-pet  # 500..2000, TypeScript, 1298 estrelas, 10 workflows
+snc/SncRedisBundle  # 500..2000, PHP, 1049 estrelas, 3 workflows
+pillarjs/multiparty  # 500..2000, JavaScript, 1296 estrelas, 3 workflows
+jsonwebtoken/jsonwebtoken.github.io  # 500..2000, TypeScript, 600 estrelas, 4 workflows
+GIScience/openrouteservice  # 500..2000, Java, 1996 estrelas, 15 workflows
+Soulmate-Halo/heterogeneous-gpu-pd-lab  # 500..2000, C++, 1297 estrelas, 4 workflows
+PHPantom-dev/phpantom_lsp  # 500..2000, Rust, 1297 estrelas, 4 workflows
+analogdotnow/Analog  # 500..2000, TypeScript, 1597 estrelas, 3 workflows
+mapnik/mapnik  # 2001..10000, C++, 3975 estrelas, 2 workflows
+ersinkoc/phonebox  # 2001..10000, JavaScript, 4964 estrelas, 6 workflows
+falconry/falcon  # 2001..10000, Python, 9821 estrelas, 8 workflows
+phiresky/ripgrep-all  # 2001..10000, Rust, 9939 estrelas, 2 workflows
+microsoft/aspire  # 2001..10000, C#, 6445 estrelas, 67 workflows
+NVIDIA/stdexec  # 2001..10000, C++, 2489 estrelas, 4 workflows
+funstory-ai/BabelDOC  # 2001..10000, Rust, 9898 estrelas, 8 workflows
+xojs/xo  # 2001..10000, TypeScript, 7996 estrelas, 3 workflows
+dlemstra/Magick.NET  # 2001..10000, C#, 4000 estrelas, 2 workflows
+kanboard/kanboard  # 2001..10000, PHP, 9972 estrelas, 6 workflows
+juanfont/headscale  # >10000, Go, 45985 estrelas, 25 workflows
+nrwl/nx  # >10000, TypeScript, 29490 estrelas, 13 workflows
+usebruno/bruno  # >10000, JavaScript, 48503 estrelas, 7 workflows
+puppeteer/puppeteer  # >10000, TypeScript, 95885 estrelas, 14 workflows
+koala73/worldmonitor  # >10000, TypeScript, 91070 estrelas, 66 workflows
+sampotts/plyr  # >10000, JavaScript, 29983 estrelas, 2 workflows
+t3-oss/create-t3-app  # >10000, TypeScript, 29250 estrelas, 7 workflows
+practical-tutorials/project-based-learning  # >10000, Python, 290276 estrelas, 3 workflows
+allenai/olmocr  # >10000, Python, 19841 estrelas, 2 workflows
+Chalarangelo/30-seconds-of-code  # >10000, JavaScript, 129601 estrelas, 4 workflows
