@@ -176,3 +176,16 @@ Origem: a validação comparativa do holdout 5 (`docs/comparacao-ferramentas.md`
 Verificação nos conjuntos rotulados (v1.5.1 → v1.6.1): verdadeiros positivos mantidos 45/45, 56/56, 44/44 e 92/92. Volume: +2% (holdout 4), +3% (holdout 3), +2% (holdout 1) e +1% (desenvolvimento), quase todo de R5 (imagens) e R4 (`ref_name`). **Esses achados novos de R4 e R5 não foram validados à mão.**
 
 No holdout 5, dos 11 falsos positivos rotulados do atalaiascan nos exclusivos, 7 deixam de ser reportados e nenhum dos 10 verdadeiros se perde. Como os ajustes saíram deste conjunto, ele deixa de servir como medida independente.
+
+### Validação dos achados novos da v1.6.1
+
+Amostra de 20 achados novos (10 de R4 com `github.ref_name`, 10 de R5 em imagens de contêiner), sorteados dos conjuntos holdout 1, holdout 3, holdout 4 e desenvolvimento (`results/validacao-v1.6.1/validacao.csv`).
+
+| Regra | Verdadeiros | Falsos positivos | Observação |
+|---|---|---|---|
+| R4 (`ref_name`) | 10 | 0 | 5 em `push` de tags/branches com curinga; 5 em workflows com `workflow_dispatch` ou `workflow_call` |
+| R5 (imagens) | 10 | 0 | `:latest`, tags móveis, imagens da própria organização do projeto |
+
+Com 10 de 10, o intervalo de Wilson de 95% para a taxa de falsos positivos vai de 0% a 28% em cada regra; é indício, não estimativa precisa.
+
+A avaliação sugeriu filtrar `github.ref_name` pelo gatilho do workflow (ignorar workflows só de `pull_request` ou `schedule`). Conferindo os 51 achados novos de R4: 30 estão em workflows com `workflow_dispatch`/`workflow_call`, 20 em `push` de tags ou curingas e 1 em `push` de branch fixo; nenhum é só de `pull_request`. O filtro não removeria nada relevante e não foi implementado.
