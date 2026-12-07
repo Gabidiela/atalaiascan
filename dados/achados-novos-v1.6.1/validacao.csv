@@ -1,0 +1,100 @@
+id,rule,conjunto,repo,file,line,severity,message,evidence,contexto,classificacao,justificativa
+1,R5,holdout4,nextcloud__desktop,results/holdout4/repos/nextcloud__desktop/.github/workflows/sonarcloud.yml,25,medium,Imagem de contêiner (`container`) referenciada por tag em vez de digest (@sha256:...),container: ghcr.io/nextcloud/continuous-integration-client-qt6:client-sid-6.10.2-2,"23:     name: SonarCloud analysis
+24:     runs-on: [ubuntu-latest, self-hosted]
+25:     container: ghcr.io/nextcloud/continuous-integration-client-qt6:client-sid-6.10.2-2
+26:     env:
+27:       SONAR_SERVER_URL: ""https://sonarcloud.io""",verdadeiro,"`container` usa a tag mutável `:client-sid-6.10.2-2` sem digest `@sha256:...`; embora a imagem pertença à própria organização (`ghcr.io/nextcloud`), a tag permanece mutável em um job com acesso a `SONAR_TOKEN`."
+2,R5,avaliacao,Significant-Gravitas__AutoGPT,results/avaliacao/repos/Significant-Gravitas__AutoGPT/.github/workflows/platform-backend-ci.yml,304,medium,Imagem de contêiner (`services.falkordb`) referenciada por tag em vez de digest (@sha256:...),services.falkordb: falkordb/falkordb:v4.12.5,"302:       # Bump every FalkorDB pin together with that chart (OPEN-3746, #16224).
+303:       falkordb:
+304:         image: falkordb/falkordb:v4.12.5
+305:         ports:
+306:           - 6380:6379",verdadeiro,Serviço `falkordb` referencia imagem pública de terceiros (`falkordb/falkordb:v4.12.5`) apenas por tag mutável em vez de digest imutável `@sha256:...`.
+3,R4,avaliacao,ProwlEngine__Prowl,results/avaliacao/repos/ProwlEngine__Prowl/.github/workflows/release.yml,70,medium,`github.ref_name` interpolado diretamente em `run:`: permite injeção de comandos; passe o valor por uma variável de ambiente,${{ github.ref_name }},"68:           cd ./publish/${{ matrix.runtime }}
+69:           if [ -d ""Prowl.app"" ]; then
+70:             zip -r ""../../Prowl-${{ github.ref_name }}-${{ matrix.runtime }}.zip"" Prowl.app
+71:           else
+72:             zip -r ""../../Prowl-${{ github.ref_name }}-${{ matrix.runtime }}.zip"" Prowl",verdadeiro,"Workflow disparado por tag curinga (`push.tags: ['v*']`) interpola `${{ github.ref_name }}` diretamente entre aspas duplas em `run:` sem `env:`, expondo o comando a metacaracteres válidos em tags Git (`""`, `$(...)`, crases)."
+4,R5,holdout3,payloadcms__payload,results/holdout3/repos/payloadcms__payload/.github/workflows/main.yml,940,medium,Imagem de contêiner (`services.valkey`) referenciada por tag em vez de digest (@sha256:...),services.valkey: valkey/valkey:8,"938:           --health-retries 10
+939:       valkey:
+940:         image: valkey/valkey:8
+941:         ports:
+942:           - 6379:6379",verdadeiro,"Serviço `valkey` usa imagem pública com tag principal flutuante (`valkey/valkey:8`) sem digest `@sha256:...`, em job que assume credenciais AWS."
+5,R4,holdout,OneKeyHQ__app-monorepo,results/holdout/repos/OneKeyHQ__app-monorepo/.github/workflows/release-web.yml,750,medium,`github.ref_name` interpolado diretamente em `run:`: permite injeção de comandos; passe o valor por uma variável de ambiente,${{ github.ref_name }},"748:             COMMIT=""$WR_COMMIT""
+749:           else
+750:             BRANCH=""${{ github.ref_name }}""
+751:             COMMIT=""${{ github.sha }}""
+752:           fi",verdadeiro,"Workflow reutilizável (`workflow_call`, com `inputs.branch` opcional) interpola `${{ github.ref_name }}` diretamente em `run:` (enquanto `inputs.branch` e `workflow_run.head_branch` foram isolados em `env:`), expondo o script quando chamado em ref arbitrária."
+6,R4,avaliacao,ProwlEngine__Prowl,results/avaliacao/repos/ProwlEngine__Prowl/.github/workflows/release.yml,60,medium,`github.ref_name` interpolado diretamente em `run:`: permite injeção de comandos; passe o valor por uma variável de ambiente,${{ github.ref_name }},"58:               <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+59:               <key>CFBundleVersion</key><string>${{ github.ref_name }}</string>
+60:               <key>CFBundleShortVersionString</key><string>${{ github.ref_name }}</string>
+61:               <key>NSHighResolutionCapable</key><true/>
+62:           </dict>",verdadeiro,"Em workflow disparado por `push.tags: ['v*']`, `${{ github.ref_name }}` é interpolado dentro de heredoc sem aspas (`<<PLIST`) em `run:`, permitindo substituição de comandos a partir do nome da tag."
+7,R5,holdout3,wezterm__wezterm,results/holdout3/repos/wezterm__wezterm/.github/workflows/gen_ubuntu24.04_continuous.yml,31,medium,Imagem de contêiner (`container`) referenciada por tag em vez de digest (@sha256:...),container: ubuntu:24.04,"29:   build:
+30:     runs-on: ""ubuntu-latest""
+31:     container: ""ubuntu:24.04""
+32:     env:
+33:       BUILD_REASON: ""Schedule""",verdadeiro,`container` do job usa a tag móvel `ubuntu:24.04` sem digest imutável `@sha256:...`.
+8,R4,holdout,OneKeyHQ__app-monorepo,results/holdout/repos/OneKeyHQ__app-monorepo/.github/workflows/release-web.yml,524,medium,`github.ref_name` interpolado diretamente em `run:`: permite injeção de comandos; passe o valor por uma variável de ambiente,${{ github.ref_name }},"522:             COMMIT=""$WR_COMMIT""
+523:           else
+524:             BRANCH=""${{ github.ref_name }}""
+525:             COMMIT=""${{ github.sha }}""
+526:           fi",verdadeiro,"Workflow com `workflow_dispatch` e `workflow_call` interpola `${{ github.ref_name }}` diretamente em `run:` no ramo `else` (executado em `workflow_dispatch` sobre qualquer `--ref` escolhida), diferentemente das demais branches passadas por `env:`."
+9,R5,holdout3,flxzt__rnote,results/holdout3/repos/flxzt__rnote/.github/workflows/check_translations.yml,17,medium,Imagem de contêiner (`container`) referenciada por tag em vez de digest (@sha256:...),container: fedora:45,"15:     name: zh_Hans -> zh_Hant
+16:     runs-on: ubuntu-24.04
+17:     container: fedora:45
+18: 
+19:     steps:",verdadeiro,`container` do job referencia imagem pública pela tag móvel `fedora:45` sem digest `@sha256:...`.
+10,R5,holdout3,sigstore__cosign,results/holdout3/repos/sigstore__cosign/.github/workflows/e2e-tests.yml,83,medium,Imagem de contêiner (`services.vault`) referenciada por tag em vez de digest (@sha256:...),services.vault: hashicorp/vault:latest,"81:     services:
+82:       vault:
+83:         image: hashicorp/vault:latest
+84:         env:
+85:           VAULT_DEV_ROOT_TOKEN_ID: root",verdadeiro,Serviço `vault` referencia imagem de terceiros pela tag flutuante `hashicorp/vault:latest` sem digest `@sha256:...`.
+11,R4,holdout,efroemling__ballistica,results/holdout/repos/efroemling__ballistica/.github/workflows/release.yml,235,medium,`github.ref_name` interpolado diretamente em `run:`: permite injeção de comandos; passe o valor por uma variável de ambiente,${{ github.ref_name }},"233:         run: |
+234:           docker tag bombsquad_server_debug:latest ghcr.io/${GITHUB_REPOSITORY,,}/bombsquad_server:debug_${{ github.ref_name }}_x86_64
+235:           docker push ghcr.io/${GITHUB_REPOSITORY,,}/bombsquad_server:debug_${{ github.ref_name }}_x86_64
+236: 
+237:   upload_docker_x86_64_server_release_image:",verdadeiro,"Workflow disparado por `push.tags: [""v*""]` interpola `${{ github.ref_name }}` sem aspas diretamente em `run:` (em job autenticado no `ghcr.io`), em vez de passá-lo por `env:`."
+12,R5,holdout3,wezterm__wezterm,results/holdout3/repos/wezterm__wezterm/.github/workflows/gen_ubuntu26.04_tag.yml,12,medium,Imagem de contêiner (`container`) referenciada por tag em vez de digest (@sha256:...),container: ubuntu:26.04,"10:     runs-on: ""ubuntu-latest""
+11:     container:
+12:       image: ""ubuntu:26.04""
+13:       options: --privileged
+14:     env:",verdadeiro,"`container.image` usa a tag móvel `ubuntu:26.04` sem digest `@sha256:...`, agravado por `options: --privileged` no job de build de tag."
+13,R4,holdout,maximhq__bifrost,results/holdout/repos/maximhq__bifrost/.github/workflows/release-pipeline.yml,3660,medium,`github.ref_name` interpolado diretamente em `run:`: permite injeção de comandos; passe o valor por uma variável de ambiente,${{ github.ref_name }},"3658: 
+3659:       - name: Pull latest changes
+3660:         run: git pull origin ${{ github.ref_name }}
+3661: 
+3662:       - name: Configure R2",verdadeiro,"Interpola `${{ github.ref_name }}` sem aspas em `run: git pull origin ...`; embora no `push` só dispare na branch fixa `main` (e passe pelo gate `release-run-approval`), o workflow também habilita `workflow_dispatch`, onde `--ref` pode apontar para qualquer branch ou tag."
+14,R5,holdout3,wezterm__wezterm,results/holdout3/repos/wezterm__wezterm/.github/workflows/gen_ubuntu26.04.yml,33,medium,Imagem de contêiner (`container`) referenciada por tag em vez de digest (@sha256:...),container: ubuntu:26.04,"31:     runs-on: ""ubuntu-latest""
+32:     container:
+33:       image: ""ubuntu:26.04""
+34:       options: --privileged
+35:     env:",verdadeiro,`container.image` usa a tag móvel `ubuntu:26.04` sem digest `@sha256:...` com `options: --privileged` em workflow de `pull_request`.
+15,R4,avaliacao,defold__defold,results/avaliacao/repos/defold__defold/.github/workflows/build-external-template.yml,271,medium,`github.ref_name` interpolado diretamente em `run:`: permite injeção de comandos; passe o valor por uma variável de ambiente,${{ env.BUILD_BRANCH || github.ref_name }},"269: 
+270:           git commit -m ""packages: update ${{ inputs.result_folder_name }} ${{ inputs.package_version }}""
+271:           git push origin ""HEAD:${{ env.BUILD_BRANCH || github.ref_name }}""
+272: ",verdadeiro,"Workflow reutilizável (`workflow_call`) com `contents: write` interpola `${{ env.BUILD_BRANCH || github.ref_name }}` diretamente em `run:` sem `env:`, herdando `github.ref_name` da ref do chamador."
+16,R4,avaliacao,ProwlEngine__Prowl,results/avaliacao/repos/ProwlEngine__Prowl/.github/workflows/release.yml,59,medium,`github.ref_name` interpolado diretamente em `run:`: permite injeção de comandos; passe o valor por uma variável de ambiente,${{ github.ref_name }},"57:               <key>CFBundlePackageType</key><string>APPL</string>
+58:               <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+59:               <key>CFBundleVersion</key><string>${{ github.ref_name }}</string>
+60:               <key>CFBundleShortVersionString</key><string>${{ github.ref_name }}</string>
+61:               <key>NSHighResolutionCapable</key><true/>",verdadeiro,"Em workflow disparado por `push.tags: ['v*']`, `${{ github.ref_name }}` é interpolado em heredoc sem aspas (`<<PLIST`) na linha `CFBundleVersion`, permitindo expansão shell a partir do nome da tag."
+17,R5,holdout,meilisearch__meilisearch-js,results/holdout/repos/meilisearch__meilisearch-js/.github/workflows/tests.yml,30,medium,Imagem de contêiner (`services.meilisearch`) referenciada por tag em vez de digest (@sha256:...),services.meilisearch: getmeili/meilisearch-enterprise:v1.57,"28:     services:
+29:       meilisearch:
+30:         image: getmeili/meilisearch-enterprise:v1.57
+31:         env:
+32:           MEILI_MASTER_KEY: ""masterKey""",verdadeiro,"Serviço `meilisearch` usa tag menor móvel (`getmeili/meilisearch-enterprise:v1.57`) sem digest `@sha256:...`; embora `getmeili` seja a organização oficial do próprio projeto (menor risco externo), a tag permanece mutável em job com `CODECOV_TOKEN`."
+18,R4,avaliacao,bytebase__bytebase,results/avaliacao/repos/bytebase__bytebase/.github/workflows/build-push-action-image.yml,31,medium,`github.ref_name` interpolado diretamente em `run:`: permite injeção de comandos; passe o valor por uma variável de ambiente,${{ github.ref_name }},"29:           if [[ -n ""${{ inputs.tag }}"" ]]; then
+30:             VERSION=""${{ inputs.tag }}""
+31:           elif [[ ""${{ github.ref_name }}"" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+32:             VERSION=$(echo ""${{ github.ref_name }}"" | sed 's/release\///')
+33:           else",verdadeiro,"Workflow disparado por `push.branches: ['release/*.*.*']` e `workflow_dispatch` interpola `${{ github.ref_name }}` direto em `[[ ""${{ github.ref_name }}"" =~ ... ]]`, expandindo metacaracteres antes da validação regex em job com `DOCKERHUB_TOKEN`."
+19,R4,holdout,maximhq__bifrost,results/holdout/repos/maximhq__bifrost/.github/workflows/release-pipeline.yml,3522,medium,`github.ref_name` interpolado diretamente em `run:`: permite injeção de comandos; passe o valor por uma variável de ambiente,${{ github.ref_name }},"3520: 
+3521:       - name: Pull latest changes
+3522:         run: git pull origin ${{ github.ref_name }}
+3523: 
+3524:       - name: Set up Go",verdadeiro,"Interpola `${{ github.ref_name }}` sem aspas em `run: git pull origin ...`; no `push` a branch é fixa (`main`), mas `workflow_dispatch` permite selecionar outra `--ref` (risco prático baixo devido ao gate `release-run-approval`)."
+20,R5,holdout,DIYgod__RSSHub,results/holdout/repos/DIYgod__RSSHub/.github/workflows/test.yml,37,medium,Imagem de contêiner (`services.redis`) referenciada por tag em vez de digest (@sha256:...),services.redis: redis,"35:         services:
+36:             redis:
+37:                 image: redis
+38:                 ports:
+39:                     - 6379/tcp",verdadeiro,Serviço `redis` referencia `image: redis` sem tag explícita (`:latest` implícito) nem digest `@sha256:...`.

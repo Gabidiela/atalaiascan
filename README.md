@@ -7,7 +7,7 @@ Ferramenta de linha de comando (CLI), escrita em Go, para detectar vulnerabilida
 
 Projeto do TCC II do Bacharelado em Sistemas de Informação do IFBA, Campus Vitória da Conquista.
 
-> **Status:** em desenvolvimento. A ferramenta analisa a configuração dos workflows com as cinco regras (R1 a R5), baixa o código das Actions referenciadas (e de suas dependências) pela API do GitHub, faz a análise estática desse código com AST (tree-sitter) e exporta os resultados em JSON e SARIF. Os próximos passos estão no [plano de execução](docs/plano-de-execucao.md).
+> **Status:** prova de conceito (versão 1.6.1). A ferramenta analisa a configuração dos workflows com as cinco regras (R1 a R5), baixa o código das Actions referenciadas (e de suas dependências) pela API do GitHub, faz a análise estática desse código com AST (tree-sitter) e exporta os resultados em JSON e SARIF. A avaliação mostrou taxas altas de falsos positivos em parte das regras: trate os resultados como insumo para revisão. Veja os [dados da avaliação](dados/).
 
 ## Requisitos
 
@@ -164,7 +164,7 @@ O código é analisado sobre a AST gerada pelo [tree-sitter](https://tree-sitter
 | **S4. GITHUB_ENV / GITHUB_PATH** | Escrita nesses arquivos, que alteram os passos seguintes do job | Média em shell; Alta para variáveis que carregam código (`LD_PRELOAD`, `NODE_OPTIONS`, `BASH_ENV`...) |
 | **S5. Permissões elevadas** | `sudo`, `chmod 777`/setuid, `docker run --privileged` | Baixa a Média |
 
-Os detectores foram calibrados com Actions oficiais (`actions/checkout`, `setup-go`, `upload-artifact`, `github-script`, `labeler`, `upload-pages-artifact`): nelas não há achados de SAST acima de Baixa. As fixtures de Actions maliciosas simuladas ficam em [testdata/actions/](testdata/actions/).
+Os detectores foram calibrados com Actions oficiais (`actions/checkout`, `setup-go`, `upload-artifact`, `github-script`, `labeler`, `upload-pages-artifact`): nelas não há achados de SAST acima de Baixa. As fixtures de Actions maliciosas simuladas ficam em [testdata/actions/](testdata/actions/): são exemplos fictícios, usados apenas como entrada dos testes, e não devem ser executados.
 
 Limitações atuais: diretórios `node_modules/` das Actions não são baixados; `uses: ./caminho` dentro de Actions **remotas** não é seguido (é relativo ao repositório de quem chama a Action), nem Actions locais em diretórios criados durante a execução (ex.: `./pr/.github/actions/x` após um checkout com `path: pr`); passos em PowerShell não são analisados; o código empacotado (`dist/`) das Actions node inclui as bibliotecas `@actions/*`, que geram achados de severidade Baixa; comandos dentro de strings passadas a `exec` não são analisados como shell.
 
@@ -205,13 +205,25 @@ atalaiascan/
 │   └── report/          # módulo 4: terminal, JSON e SARIF
 ├── scripts/             # coleta de repositórios e experimento de profundidade
 ├── testdata/            # workflows, Actions de exemplo e schema SARIF usados nos testes
-└── docs/                # plano de execução e memória do projeto
+├── dados/               # planilhas e manifestos da avaliação
+└── docs/                # protocolos e resultados da avaliação
 ```
 
 O fluxo é: **Parser YAML → Motor de Regras → Analisador de Componentes → Gerador de Relatório**.
 
 ## Documentação
 
-- [Plano de execução](docs/plano-de-execucao.md)
+- [Dados da avaliação](dados/README.md)
+- [Resultados consolidados](docs/resultados-consolidados.md)
+- [Experimento de integração](docs/experimento-integracao.md)
+- [Conjunto de referência](docs/referencia-v1.6.1.md)
+- [Comparação com outras ferramentas](docs/comparacao-ferramentas.md)
 - [Experimento de profundidade](docs/experimento-profundidade.md)
-- [Memória do projeto](docs/cicd-scanner-memoria.md)
+
+## Licença
+
+Copyright (C) 2026 Gabriela Carrera Gomes Dutra.
+
+Software livre distribuído sob a [GNU General Public License, versão 3](LICENSE): você pode usar, estudar, modificar e redistribuir; versões modificadas que forem distribuídas devem manter a mesma licença. Distribuído **sem qualquer garantia**.
+
+O schema SARIF em `testdata/sarif/` é da OASIS e segue os termos próprios dela.

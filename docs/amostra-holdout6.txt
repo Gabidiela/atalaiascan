@@ -1,0 +1,33 @@
+# Amostra da avaliação final (semanas 7 e 8). Critérios: docs/avaliacao-amostra.md
+# Gerada em 2026-11-26 com SEED=29, PER_BAND=10, PUSHED_SINCE=2025-11-13
+# Formato: owner/repo  # faixa de estrelas, linguagem, estrelas
+JordanCoin/codemap  # 500..2000, Go, 719 estrelas, 3 workflows
+spring-projects/spring-graphql  # 500..2000, Java, 1596 estrelas, 13 workflows
+ohosvscode/arkTS  # 500..2000, TypeScript, 869 estrelas, 2 workflows
+e3nn/e3nn  # 500..2000, Python, 1295 estrelas, 3 workflows
+sous-labs/songe  # 500..2000, Python, 870 estrelas, 2 workflows
+ForNeVeR/xaml-math  # 500..2000, C#, 719 estrelas, 2 workflows
+wujunwei928/parse-video-py  # 500..2000, Python, 720 estrelas, 4 workflows
+martinkoutecky/tine  # 500..2000, TypeScript, 600 estrelas, 17 workflows
+Nativu5/Gemini-FastAPI  # 500..2000, Python, 720 estrelas, 3 workflows
+pion/dtls  # 500..2000, Go, 719 estrelas, 11 workflows
+panva/jose  # 2001..10000, TypeScript, 7895 estrelas, 8 workflows
+google/re2  # 2001..10000, C++, 9856 estrelas, 7 workflows
+huggingface/evaluate  # 2001..10000, Python, 2498 estrelas, 7 workflows
+python-jsonschema/jsonschema  # 2001..10000, Python, 5000 estrelas, 2 workflows
+react-native-config/react-native-config  # 2001..10000, Ruby, 4950 estrelas, 3 workflows
+geocoder-php/Geocoder  # 2001..10000, PHP, 3967 estrelas, 5 workflows
+ethereum-optimism/optimism  # 2001..10000, Go, 6498 estrelas, 7 workflows
+area17/twill  # 2001..10000, PHP, 3970 estrelas, 2 workflows
+inventree/InvenTree  # 2001..10000, Python, 7915 estrelas, 11 workflows
+tutti-os/tutti  # 2001..10000, TypeScript, 3974 estrelas, 23 workflows
+immerjs/immer  # >10000, JavaScript, 29003 estrelas, 3 workflows
+elysiajs/elysia  # >10000, TypeScript, 19404 estrelas, 2 workflows
+QwenLM/Qwen3-TTS  # >10000, Python, 14652 estrelas, 2 workflows
+Open-LLM-VTuber/Open-LLM-VTuber  # >10000, Python, 14985 estrelas, 6 workflows
+statsmodels/statsmodels  # >10000, Python, 11768 estrelas, 7 workflows
+react/react-native  # >10000, C++, 127010 estrelas, 36 workflows
+wenzhixin/bootstrap-table  # >10000, JavaScript, 11807 estrelas, 2 workflows
+PipedreamHQ/pipedream  # >10000, JavaScript, 11801 estrelas, 11 workflows
+hpcaitech/Open-Sora  # >10000, Python, 29952 estrelas, 2 workflows
+shadcn-ui/ui  # >10000, TypeScript, 129100 estrelas, 11 workflows

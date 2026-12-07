@@ -15,7 +15,7 @@ V, F, I = "verdadeiro", "falso_positivo", "indeterminado"
 SETS = [  # (rótulo, planilha, versão avaliada, execução v1.6.1 do mesmo conjunto)
     ("Desenvolvimento (60 repos)", "results/avaliacao/planilhas/validacao.csv", "v1.0", "results/avaliacao-v1.6.1/json"),
     ("Holdout 1 (30 repos)", "results/holdout-v1.1/planilhas/validacao.csv", "v1.1", "results/holdout-v1.6.1/json"),
-    ("Holdout 3 (45 repos)", "results/holdout3-v1.4/planilhas/validacao.csv", "v1.4", "results/holdout3-v1.6.1/json"),
+    ("Holdout 3 (30 repos)", "results/holdout3-v1.4/planilhas/validacao.csv", "v1.4", "results/holdout3-v1.6.1/json"),
     ("Holdout 4 (30 repos)", "results/holdout4-v1.5/planilhas/validacao.csv", "v1.5", "results/holdout4-v1.6.1/json"),
 ]
 RULES = ["R1", "R2", "R3", "R4", "R5", "S1", "S2", "S3", "S4", "S5"]

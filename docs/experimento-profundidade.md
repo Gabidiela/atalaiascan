@@ -1,6 +1,6 @@
 # Experimento de profundidade da análise de Actions
 
-**Data:** 02/11/2026 · **Versão da ferramenta:** commit da semana 5 · **Objetivo:** escolher, com dados, o valor padrão de `--depth` (princípio 3 do [plano de execução](plano-de-execucao.md)).
+**Data:** 02/11/2026 · **Versão da ferramenta:** commit da semana 5 · **Objetivo:** escolher, com dados, o valor padrão de `--depth`.
 
 ## Pergunta
 

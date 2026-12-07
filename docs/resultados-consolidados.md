@@ -4,7 +4,7 @@ Gerado por `scripts/consolidate-validations.py`. Taxas de falso positivo (FP) en
 
 ## 1. Taxa de falsos positivos por conjunto e regra (versão avaliada em cada um)
 
-| Regra | Desenvolvimento (60 repos) — v1.0 | Holdout 1 (30 repos) — v1.1 | Holdout 3 (45 repos) — v1.4 | Holdout 4 (30 repos) — v1.5 |
+| Regra | Desenvolvimento (60 repos) — v1.0 | Holdout 1 (30 repos) — v1.1 | Holdout 3 (30 repos) — v1.4 | Holdout 4 (30 repos) — v1.5 |
 |---|---|---|---|---|
 | R1 | 22/30 = 73% (56–86%) | 4/12 = 33% (14–61%) | 0/12 = 0% (0–24%) | 5/12 = 42% (19–68%) |
 | R2 | 4/30 = 13% (5–30%) | 2/12 = 17% (5–45%) | 3/12 = 25% (9–53%) | 3/12 = 25% (9–53%) |
@@ -33,10 +33,10 @@ Cada achado rotulado é procurado na execução da v1.6.1 sobre o mesmo conjunto
 | Holdout 1 (30 repos) (v1.1) | ponto de atenção | 4 | 0 | 0 |
 | Holdout 1 (30 repos) (v1.1) | eliminado | 0 | 46 | 0 |
 | Holdout 1 (30 repos) (v1.1) | não comparável | 0 | 0 | 0 |
-| Holdout 3 (45 repos) (v1.4) | achado | 48 | 5 | 0 |
-| Holdout 3 (45 repos) (v1.4) | ponto de atenção | 8 | 1 | 0 |
-| Holdout 3 (45 repos) (v1.4) | eliminado | 0 | 21 | 0 |
-| Holdout 3 (45 repos) (v1.4) | não comparável | 0 | 0 | 0 |
+| Holdout 3 (30 repos) (v1.4) | achado | 48 | 5 | 0 |
+| Holdout 3 (30 repos) (v1.4) | ponto de atenção | 8 | 1 | 0 |
+| Holdout 3 (30 repos) (v1.4) | eliminado | 0 | 21 | 0 |
+| Holdout 3 (30 repos) (v1.4) | não comparável | 0 | 0 | 0 |
 | Holdout 4 (30 repos) (v1.5) | achado | 45 | 2 | 0 |
 | Holdout 4 (30 repos) (v1.5) | ponto de atenção | 0 | 12 | 1 |
 | Holdout 4 (30 repos) (v1.5) | eliminado | 0 | 9 | 0 |

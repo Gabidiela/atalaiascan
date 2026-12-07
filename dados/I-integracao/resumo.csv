@@ -1,0 +1,12 @@
+regra,categoria,restrita,integrada,exclusivos,exclusivos_em_actions,exclusivos_unicos
+A1,finding,0,1,1,0,1
+R1,attention,53,53,0,0,0
+R1,finding,62,62,0,0,0
+R2,finding,85,87,2,2,2
+R4,finding,63,156,93,93,93
+R5,finding,718,802,84,84,82
+S1,attention,0,10,10,10,10
+S1,finding,0,10,10,10,10
+S2,finding,0,18,18,18,16
+S3,finding,0,1,1,1,1
+S5,finding,0,1,1,1,1
